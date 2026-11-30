@@ -23,14 +23,6 @@ vi.mock('./useEclpSeededSpotPrice', () => ({
   useEclpSeededSpotPrice: () => mockSpotPriceHook,
 }))
 
-vi.mock('../../helpers', async importOriginal => {
-  const actual = await importOriginal<typeof import('../../helpers')>()
-  return {
-    ...actual,
-    isEclpCreationDisabled: () => false,
-  }
-})
-
 vi.mock('../../PoolCreationFormProvider', () => ({
   usePoolCreationForm: () => {
     const poolCreationForm = useForm<PoolCreationForm>({

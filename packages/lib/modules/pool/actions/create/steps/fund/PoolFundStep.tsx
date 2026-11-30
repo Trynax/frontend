@@ -5,7 +5,7 @@ import { usePoolCreationForm } from '../../PoolCreationFormProvider'
 import { PoolCreationRiskCheckboxes } from './PoolCreationRiskCheckboxes'
 import { SeedAmountProportions } from './SeedAmountProportions'
 import { useTokenInputsValidation } from '@repo/lib/modules/tokens/TokenInputsValidationProvider'
-import { isWeightedPool, isAutoRangePool, isCowPool, isEclpCreationDisabled } from '../../helpers'
+import { isWeightedPool, isAutoRangePool, isCowPool } from '../../helpers'
 import { useFormState, useWatch } from 'react-hook-form'
 import { SeedPoolAlert } from './SeedPoolAlert'
 import { SeedAmountInput } from './SeedAmountInput'
@@ -48,11 +48,7 @@ export function PoolFundStep() {
   const formState = useFormState({ control: poolCreationForm.control })
 
   const isDisabled =
-    !formState.isValid ||
-    !hasAcceptedRisks ||
-    !isTokenAmountsValid ||
-    isEclpSpotPriceError ||
-    isEclpCreationDisabled(poolType)
+    !formState.isValid || !hasAcceptedRisks || !isTokenAmountsValid || isEclpSpotPriceError
 
   const showTokenAmountInputs = !isAutoRangePool(poolType) || poolAddress
 

@@ -7,7 +7,7 @@ import { PoolCreationModal } from './modal/PoolCreationModal'
 import { useRef, useEffect } from 'react'
 import { InvalidTotalWeightAlert } from './InvalidTotalWeightAlert'
 import { useCopyToClipboard } from '@repo/lib/shared/hooks/useCopyToClipboard'
-import { isAutoRangePool, isCowPool, isEclpCreationDisabled } from './helpers'
+import { isAutoRangePool, isCowPool } from './helpers'
 import { useFormState, useWatch } from 'react-hook-form'
 import { isAddress, zeroAddress } from 'viem'
 
@@ -42,7 +42,7 @@ export function PoolCreationFormAction({ disabled }: { disabled?: boolean }) {
   const invalidHookAddress =
     isLastStep && !poolAddress && !isAddress(poolHooksContract ?? zeroAddress)
 
-  const canPreviewPool = isLastStep && !isEclpCreationDisabled(poolType) && !invalidHookAddress
+  const canPreviewPool = isLastStep && !invalidHookAddress
   const isSubmitDisabled = disabled || !canPreviewPool
 
   const initializeUrl = `${window.location.origin}/create/${network}/${poolType}/${poolAddress}`
