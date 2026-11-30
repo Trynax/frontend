@@ -256,6 +256,57 @@ describe('Balancer V2 exit helpers', () => {
       25_000_000n,
     ])
   })
+
+  it('mirrors Balancer V2 two-step divDown/mulDown recovery rounding for small and non-divisible exits', () => {
+    // Real Mainnet ComposableStable GHO/USDT/USDC values: single-division gives 42923984818642855084n,
+    // whereas Balancer V2's BasePoolMath.computeProportionalAmountsOut pays exact 42923984818642812160n.
+    const actualSupply = 117_124_975_120_552_957_817_739n
+    const exactBptIn = actualSupply / 1000n // 117124975120552957817n -> bptRatio = 999999999999999n
+    const ghoBalance = 42_923_984_818_642_855_084_000n
+
+    const exactComposableAmounts = computeBalV2RecoveryAmountsOut({
+      vaultAssets: V2_COMPOSABLE_RECOVERY_POOL.vaultAssets,
+      poolAddress: V2_COMPOSABLE_RECOVERY_POOL.id,
+      vaultBalances: [
+        ghoBalance,
+        999_999_999_999_999_999_999_999n,
+        33_465_507_000n,
+        44_219_434_000n,
+      ],
+      supply: actualSupply,
+      exactBptAmountIn: exactBptIn,
+    })
+
+    expect(exactComposableAmounts).toEqual([
+      42_923_984_818_642_812_160n,
+      0n,
+      33_465_506n,
+      44_219_433n,
+    ])
+
+    // Small exit where single-division (100_999_999n) minus 0.5% slippage (100_494_999n)
+    // would exceed actual contract payout (100_000_000n) and revert with BAL#507.
+    const smallExitAmounts = computeBalV2RecoveryAmountsOut({
+      vaultAssets: V2_WEIGHTED_POOL.vaultAssets,
+      poolAddress: V2_WEIGHTED_POOL.id,
+      vaultBalances: [10n ** 24n, 10n ** 24n],
+      supply: 10n ** 24n,
+      exactBptAmountIn: 100_999_999n,
+    })
+
+    expect(smallExitAmounts).toEqual([100_000_000n, 100_000_000n])
+
+    // Dust exit where bptRatio truncates to 0n returns all 0n
+    expect(
+      computeBalV2RecoveryAmountsOut({
+        vaultAssets: V2_WEIGHTED_POOL.vaultAssets,
+        poolAddress: V2_WEIGHTED_POOL.id,
+        vaultBalances: [10n ** 24n, 10n ** 24n],
+        supply: 10n ** 24n,
+        exactBptAmountIn: 999_999n,
+      })
+    ).toEqual([0n, 0n])
+  })
 })
 
 describe('useSimulateBalV2ExitQuery', () => {
@@ -720,5 +771,190 @@ describe('useUnstakeAaveStakeTokenSteps', () => {
 
     expect(result.current.hadAaveStake).toBe(true)
     expect(result.current.steps.map(s => s.id)).toEqual([REDEEM_AAVE_STAKE_STEP_ID])
+  })
+
+  it('restores cooldown step when an initially active unstake window expires before redemption (cooldownSeconds === 0)', () => {
+    vi.useFakeTimers()
+
+    try {
+      const baseNowMs = 1_700_000_000_000
+      vi.setSystemTime(baseNowMs)
+
+      const nowSeconds = BigInt(Math.floor(baseNowMs / 1000))
+      const sharesBalance = 5_000_000_000_000_000_000n
+      const unstakeWindow = 172_800n
+
+      // Window expires in 30 seconds
+      const expiringStake: AaveStakePosition = {
+        stakeTokenAddress: STK_ABPT_V2,
+        sharesBalance,
+        bptBalance: sharesBalance,
+        cooldownSeconds: 0n,
+        unstakeWindow,
+        cooldownTimestamp: nowSeconds - unstakeWindow + 30n,
+        cooldownAmount: sharesBalance,
+        inPostSlashingPeriod: false,
+        canRedeemImmediately: true,
+      }
+
+      const { result } = testHook(() =>
+        useUnstakeAaveStakeTokenSteps({
+          oldPool: V2_AAVE_POOL,
+          aaveStake: expiringStake,
+          refetchBalances: vi.fn(),
+          enabled: true,
+        })
+      )
+
+      // Initially active window: cooldown step omitted, redeem enabled
+      expect(result.current.steps.map(s => s.id)).toEqual([REDEEM_AAVE_STAKE_STEP_ID])
+
+      act(() => {
+        result.current.steps[0]?.onActivated?.()
+      })
+
+      const { rerender } = render(
+        createElement('div', null, result.current.steps[0]!.renderAction())
+      )
+
+      expect(managedSendPropsById.get(REDEEM_AAVE_STAKE_STEP_ID)?.enabled).toBe(true)
+
+      // Advance past window expiry (31s) before redeeming
+      act(() => {
+        vi.advanceTimersByTime(31_000)
+      })
+
+      // Cooldown step must be restored, incomplete, and redeem disabled until reactivated
+      expect(result.current.steps.map(s => s.id)).toEqual([
+        COOLDOWN_AAVE_STAKE_STEP_ID,
+        REDEEM_AAVE_STAKE_STEP_ID,
+      ])
+
+      expect(result.current.steps[0]?.isComplete()).toBe(false)
+
+      act(() => {
+        result.current.steps[0]?.onActivated?.()
+      })
+
+      rerender(
+        createElement(
+          'div',
+          null,
+          result.current.steps[0]!.renderAction(),
+          result.current.steps[1]!.renderAction()
+        )
+      )
+
+      const cooldownBtn = managedSendPropsById.get(COOLDOWN_AAVE_STAKE_STEP_ID)!
+      const redeemBtnAfterExpiry = managedSendPropsById.get(REDEEM_AAVE_STAKE_STEP_ID)!
+      expect(cooldownBtn.enabled).toBe(true)
+      expect(redeemBtnAfterExpiry.enabled).toBe(false)
+
+      // Reactivating cooldown() re-enables redeem()
+      const txHash = ('0x' + '66'.repeat(32)) as `0x${string}`
+
+      act(() => {
+        cooldownBtn.onTransactionChange({
+          chainId: 1,
+          simulation: { isLoading: false, isPending: false, isError: false },
+          execution: { isPending: false, isError: false, data: txHash },
+          result: {
+            isLoading: false,
+            isError: false,
+            isSuccess: true,
+            data: { transactionHash: txHash },
+          },
+          isSafeTxLoading: false,
+        } as unknown as ManagedResult)
+      })
+
+      expect(result.current.steps[0]?.isComplete()).toBe(true)
+
+      rerender(
+        createElement(
+          'div',
+          null,
+          result.current.steps[0]!.renderAction(),
+          result.current.steps[1]!.renderAction()
+        )
+      )
+
+      expect(managedSendPropsById.get(REDEEM_AAVE_STAKE_STEP_ID)?.enabled).toBe(true)
+
+      // If the newly activated 48h window ALSO expires before redeem, cooldown becomes incomplete again
+      act(() => {
+        vi.advanceTimersByTime(Number(unstakeWindow + 2n) * 1000)
+      })
+
+      expect(result.current.steps[0]?.isComplete()).toBe(false)
+
+      rerender(
+        createElement(
+          'div',
+          null,
+          result.current.steps[0]!.renderAction(),
+          result.current.steps[1]!.renderAction()
+        )
+      )
+
+      expect(managedSendPropsById.get(REDEEM_AAVE_STAKE_STEP_ID)?.enabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('disables redeem without offering cooldown reactivation if an active window expires when cooldownSeconds > 0', () => {
+    vi.useFakeTimers()
+
+    try {
+      const baseNowMs = 1_700_000_000_000
+      vi.setSystemTime(baseNowMs)
+
+      const nowSeconds = BigInt(Math.floor(baseNowMs / 1000))
+      const sharesBalance = 5_000_000_000_000_000_000n
+      const cooldownSeconds = 1_728_000n
+      const unstakeWindow = 172_800n
+
+      const expiringNonZeroCooldownStake: AaveStakePosition = {
+        stakeTokenAddress: STK_ABPT_V2,
+        sharesBalance,
+        bptBalance: sharesBalance,
+        cooldownSeconds,
+        unstakeWindow,
+        cooldownTimestamp: nowSeconds - cooldownSeconds - unstakeWindow + 20n,
+        cooldownAmount: sharesBalance,
+        inPostSlashingPeriod: false,
+        canRedeemImmediately: true,
+      }
+
+      const { result } = testHook(() =>
+        useUnstakeAaveStakeTokenSteps({
+          oldPool: V2_AAVE_POOL,
+          aaveStake: expiringNonZeroCooldownStake,
+          refetchBalances: vi.fn(),
+          enabled: true,
+        })
+      )
+
+      expect(result.current.steps.map(s => s.id)).toEqual([REDEEM_AAVE_STAKE_STEP_ID])
+
+      act(() => {
+        result.current.steps[0]?.onActivated?.()
+        vi.advanceTimersByTime(25_000)
+      })
+
+      // Must NOT restore 0-second cooldown step, and must disable redeem
+      expect(result.current.steps.map(s => s.id)).toEqual([REDEEM_AAVE_STAKE_STEP_ID])
+      expect(result.current.isComplete).toBe(false)
+
+      const { container } = render(
+        createElement('div', null, result.current.steps[0]!.renderAction())
+      )
+
+      const button = container.querySelector('button')
+      expect(button).toBeDisabled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

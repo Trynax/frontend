@@ -1209,6 +1209,140 @@ describe('getPoolMigrations', () => {
     expect(migrations).toHaveLength(1)
     expect(migrations[0]?.old.id).toBe(alcxPool)
   })
+
+  it('enforces an overall hydration deadline and returns completed chains when one chain hangs', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const fastMainnetPool = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+    const slowBasePool = '0x2be9d6899432e988a8b71eb80ee29a49521e2cba'
+
+    const tokenMeta: Record<string, { symbol: string; decimals: number }> = {
+      '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': { symbol: 'WETH', decimals: 18 },
+      '0xdbdb4d16eda451d0503b854cf79d55697f90c8df': { symbol: 'ALCX', decimals: 18 },
+    }
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('revert') })
+
+    const fastMainnetClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === fastMainnetPool && functionName === 'name') return ok('80ALCX-20WETH')
+        if (address === fastMainnetPool && functionName === 'symbol') return ok('80ALCX-20WETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === fastMainnetPool) {
+          return ok([
+            [
+              '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+              '0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+    })
+
+    let baseSignalAborted = false
+
+    const getClient = (
+      chainId: number,
+      signal?: AbortSignal
+    ): OnChainMulticallClient | undefined => {
+      if (chainId === 1) return fastMainnetClient(1)
+
+      if (chainId === 8453) {
+        signal?.addEventListener('abort', () => {
+          baseSignalAborted = true
+        })
+
+        return {
+          multicall: () => new Promise(() => {}),
+        }
+      }
+
+      return undefined
+    }
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${fastMainnetPool}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+          {
+            old: `base/v3/${slowBasePool}`,
+            new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0x16b14c92bc1926d64a5ded68528a5135e4c00d23',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: '0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xc1d4d6608d346a3acbf1614881a8c11564143970',
+                chain: GqlChainValues.Base,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0x0830820d1a9aa1554364752d6d8f55c836871b74',
+                    useUnderlyingForAddRemove: true,
+                    underlyingToken: {
+                      address: '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452',
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const startedAt = Date.now()
+    const migrations = await getPoolMigrations({ getClient, hydrationDeadlineMs: 60 })
+    const elapsedMs = Date.now() - startedAt
+    warnSpy.mockRestore()
+
+    expect(elapsedMs).toBeLessThan(1_000)
+    expect(baseSignalAborted).toBe(true)
+    expect(migrations).toHaveLength(1)
+    expect(migrations[0]?.old.id).toBe(fastMainnetPool)
+  })
 })
 
 describe('useBalV3MigratablePositions', () => {

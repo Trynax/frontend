@@ -21,6 +21,8 @@ import { AaveStakePosition, isAaveCooldownWindowActive } from '../useBalV3Migrat
 export const COOLDOWN_AAVE_STAKE_STEP_ID = 'cooldown-aave-stake'
 export const REDEEM_AAVE_STAKE_STEP_ID = 'redeem-aave-stake'
 
+const MAX_SET_TIMEOUT_MS = 2_147_483_647
+
 export type UseUnstakeAaveStakeTokenStepsParams = {
   oldPool: SourceBalV2PoolInfo | undefined
   aaveStake: AaveStakePosition | undefined
@@ -37,14 +39,39 @@ export type UseUnstakeAaveStakeTokenStepsResult = {
 type LatchedAaveStakeState = {
   scopeKey: string
   hadAaveStake: boolean
-  neededCooldownInitially: boolean
+  neededCooldown: boolean
   stakeTokenAddress: Address | undefined
   sharesBalance: bigint
 }
 
+type CooldownConfirmation = {
+  scopeKey: string
+  txKey: string
+  confirmedAtSeconds: bigint
+  prevCooldownTimestamp: bigint
+}
+
+function getCurrentUnixSeconds(): bigint {
+  return BigInt(Math.floor(Date.now() / 1000))
+}
+
+function getOnChainWindowEndSeconds(stake: AaveStakePosition): bigint | undefined {
+  if (
+    stake.sharesBalance <= 0n ||
+    stake.inPostSlashingPeriod ||
+    stake.cooldownTimestamp <= 0n ||
+    stake.cooldownAmount < stake.sharesBalance
+  ) {
+    return undefined
+  }
+
+  return stake.cooldownTimestamp + stake.cooldownSeconds + stake.unstakeWindow
+}
+
 function buildInitialLatchedState(
   scopeKey: string,
-  aaveStake: AaveStakePosition | undefined
+  aaveStake: AaveStakePosition | undefined,
+  nowSeconds: bigint
 ): LatchedAaveStakeState {
   const hasInstantStake = Boolean(
     aaveStake && aaveStake.sharesBalance > 0n && aaveStake.canRedeemImmediately
@@ -53,8 +80,8 @@ function buildInitialLatchedState(
   return {
     scopeKey,
     hadAaveStake: hasInstantStake,
-    neededCooldownInitially:
-      hasInstantStake && Boolean(aaveStake && !isAaveCooldownWindowActive(aaveStake)),
+    neededCooldown:
+      hasInstantStake && Boolean(aaveStake && !isAaveCooldownWindowActive(aaveStake, nowSeconds)),
     stakeTokenAddress: hasInstantStake ? aaveStake?.stakeTokenAddress : undefined,
     sharesBalance: hasInstantStake ? (aaveStake?.sharesBalance ?? 0n) : 0n,
   }
@@ -63,7 +90,8 @@ function buildInitialLatchedState(
 /**
  * Conditional unstake steps for Aave Safety Module StakeToken wrappers (e.g. `stkABPTv2`).
  * When `getCooldownSeconds() === 0`, unstaking takes at most 2 immediate back-to-back transactions:
- * 1. `cooldown()` (skipped if the wallet already has an active unstake window for its balance)
+ * 1. `cooldown()` (skipped if the wallet already has an active unstake window for its balance, and
+ *    automatically restored if an active window expires before redemption)
  * 2. `redeem(userAddress, sharesBalance)` (passes exact share balance because StakeToken casts to uint104)
  *
  * Latches initial state so step indices stay stable after `cooldown()` and `redeem()` confirm.
@@ -76,14 +104,20 @@ export function useUnstakeAaveStakeTokenSteps({
 }: UseUnstakeAaveStakeTokenStepsParams): UseUnstakeAaveStakeTokenStepsResult {
   const { userAddress } = useUserAccount()
   const [cooldownTx, setCooldownTx] = useState<ManagedResult | undefined>()
+
+  const [cooldownConfirmation, setCooldownConfirmation] = useState<
+    CooldownConfirmation | undefined
+  >()
+
   const [redeemTx, setRedeemTx] = useState<ManagedResult | undefined>()
   const [isCooldownActivated, setIsCooldownActivated] = useState(false)
   const [isRedeemActivated, setIsRedeemActivated] = useState(false)
+  const [nowSeconds, setNowSeconds] = useState<bigint>(() => getCurrentUnixSeconds())
 
   const scopeKey = `${oldPool?.chainId ?? 0}:${oldPool?.id ?? ''}:${oldPool?.aaveStakeToken ?? ''}:${userAddress ?? ''}`
 
   const [latched, setLatched] = useState<LatchedAaveStakeState>(() =>
-    buildInitialLatchedState(scopeKey, aaveStake)
+    buildInitialLatchedState(scopeKey, aaveStake, nowSeconds)
   )
 
   const handledCooldownTxRef = useRef<string | undefined>(undefined)
@@ -92,12 +126,28 @@ export function useUnstakeAaveStakeTokenSteps({
   const isCooldownTxSuccess = isTransactionSuccess(cooldownTx)
   const isRedeemTxSuccess = isTransactionSuccess(redeemTx)
 
+  // Refresh clock whenever fresh on-chain stake state arrives
+  useEffect(() => {
+    setNowSeconds(getCurrentUnixSeconds())
+  }, [
+    scopeKey,
+    aaveStake?.sharesBalance,
+    aaveStake?.cooldownTimestamp,
+    aaveStake?.cooldownAmount,
+    aaveStake?.cooldownSeconds,
+    aaveStake?.unstakeWindow,
+    aaveStake?.inPostSlashingPeriod,
+  ])
+
   useEffect(() => {
     setLatched(prev => {
       if (prev.scopeKey !== scopeKey) {
         handledCooldownTxRef.current = undefined
         handledRedeemTxRef.current = undefined
-        return buildInitialLatchedState(scopeKey, aaveStake)
+        setCooldownTx(undefined)
+        setCooldownConfirmation(undefined)
+        setRedeemTx(undefined)
+        return buildInitialLatchedState(scopeKey, aaveStake, getCurrentUnixSeconds())
       }
 
       if (
@@ -106,7 +156,7 @@ export function useUnstakeAaveStakeTokenSteps({
         aaveStake.sharesBalance > 0n &&
         aaveStake.canRedeemImmediately
       ) {
-        return buildInitialLatchedState(scopeKey, aaveStake)
+        return buildInitialLatchedState(scopeKey, aaveStake, getCurrentUnixSeconds())
       }
 
       if (
@@ -164,19 +214,142 @@ export function useUnstakeAaveStakeTokenSteps({
   ])
 
   const effectiveLatched =
-    latched.scopeKey === scopeKey ? latched : buildInitialLatchedState(scopeKey, aaveStake)
+    latched.scopeKey === scopeKey
+      ? latched
+      : buildInitialLatchedState(scopeKey, aaveStake, nowSeconds)
 
   const currentSharesBalance = aaveStake?.sharesBalance ?? 0n
-  const isCurrentlyInCooldownWindow = Boolean(aaveStake && isAaveCooldownWindowActive(aaveStake))
-
-  const isCooldownComplete =
-    !effectiveLatched.neededCooldownInitially ||
-    isCooldownTxSuccess ||
-    isCurrentlyInCooldownWindow ||
-    currentSharesBalance === 0n
 
   const isRedeemComplete =
     !effectiveLatched.hadAaveStake || isRedeemTxSuccess || currentSharesBalance === 0n
+
+  const isCurrentlyInCooldownWindow = Boolean(
+    aaveStake && isAaveCooldownWindowActive(aaveStake, nowSeconds)
+  )
+
+  const activeCooldownConfirmation =
+    cooldownConfirmation?.scopeKey === scopeKey ? cooldownConfirmation : undefined
+
+  const hasRefreshedAfterCooldown = Boolean(
+    activeCooldownConfirmation &&
+    aaveStake &&
+    aaveStake.cooldownTimestamp !== activeCooldownConfirmation.prevCooldownTimestamp
+  )
+
+  const inSessionWindowEndSeconds =
+    activeCooldownConfirmation && aaveStake
+      ? activeCooldownConfirmation.confirmedAtSeconds +
+        aaveStake.cooldownSeconds +
+        aaveStake.unstakeWindow
+      : undefined
+
+  const isInSessionCooldownValid = Boolean(
+    isCooldownTxSuccess &&
+    activeCooldownConfirmation &&
+    (hasRefreshedAfterCooldown
+      ? isCurrentlyInCooldownWindow
+      : inSessionWindowEndSeconds !== undefined
+        ? nowSeconds <= inSessionWindowEndSeconds
+        : true)
+  )
+
+  const hasUsableWindowForRedeem = isCurrentlyInCooldownWindow || isInSessionCooldownValid
+
+  // Schedule a single wakeup right after the active unstake window ends so expiry is caught before redeem()
+  const activeWindowEndSeconds = useMemo<bigint | undefined>(() => {
+    if (isRedeemComplete || currentSharesBalance <= 0n || !aaveStake) return undefined
+    if (aaveStake.inPostSlashingPeriod) return undefined
+
+    if (activeCooldownConfirmation && !hasRefreshedAfterCooldown) {
+      return inSessionWindowEndSeconds
+    }
+
+    return getOnChainWindowEndSeconds(aaveStake)
+  }, [
+    isRedeemComplete,
+    currentSharesBalance,
+    aaveStake,
+    activeCooldownConfirmation,
+    hasRefreshedAfterCooldown,
+    inSessionWindowEndSeconds,
+  ])
+
+  useEffect(() => {
+    if (activeWindowEndSeconds === undefined) return
+
+    const currentNow = getCurrentUnixSeconds()
+
+    if (currentNow > activeWindowEndSeconds) {
+      if (nowSeconds <= activeWindowEndSeconds) {
+        setNowSeconds(currentNow)
+      }
+
+      return
+    }
+
+    const secondsRemaining = activeWindowEndSeconds + 1n - currentNow
+
+    const delayMs = Number(
+      secondsRemaining > BigInt(Math.floor(MAX_SET_TIMEOUT_MS / 1000))
+        ? BigInt(MAX_SET_TIMEOUT_MS)
+        : secondsRemaining * 1000n
+    )
+
+    const timer = setTimeout(
+      () => {
+        setNowSeconds(getCurrentUnixSeconds())
+      },
+      Math.max(0, delayMs)
+    )
+
+    return () => clearTimeout(timer)
+  }, [activeWindowEndSeconds, nowSeconds])
+
+  const canReactivateImmediately = Boolean(aaveStake && aaveStake.cooldownSeconds === 0n)
+
+  const needsCooldownReactivation = Boolean(
+    effectiveLatched.hadAaveStake &&
+    !isRedeemComplete &&
+    currentSharesBalance > 0n &&
+    !hasUsableWindowForRedeem &&
+    canReactivateImmediately
+  )
+
+  const isExpiredInSessionCooldown = Boolean(
+    !isRedeemComplete &&
+    currentSharesBalance > 0n &&
+    isCooldownTxSuccess &&
+    !isInSessionCooldownValid
+  )
+
+  // If the unstake window expires before redemption, restore cooldown() when cooldownSeconds === 0
+  useEffect(() => {
+    if (latched.scopeKey !== scopeKey) return
+
+    if (needsCooldownReactivation && !latched.neededCooldown) {
+      setLatched(prev => (prev.scopeKey === scopeKey ? { ...prev, neededCooldown: true } : prev))
+    }
+
+    if (isExpiredInSessionCooldown) {
+      handledCooldownTxRef.current = undefined
+      setCooldownTx(undefined)
+      setCooldownConfirmation(undefined)
+    }
+  }, [
+    latched.scopeKey,
+    latched.neededCooldown,
+    scopeKey,
+    needsCooldownReactivation,
+    isExpiredInSessionCooldown,
+  ])
+
+  const shouldIncludeCooldownStep = effectiveLatched.neededCooldown || needsCooldownReactivation
+
+  const isCooldownComplete =
+    !effectiveLatched.hadAaveStake ||
+    isRedeemComplete ||
+    currentSharesBalance === 0n ||
+    hasUsableWindowForRedeem
 
   const isSupportedChain = Boolean(oldPool && isBalV2SupportedChain(oldPool.chainId))
 
@@ -186,7 +359,7 @@ export function useUnstakeAaveStakeTokenSteps({
       !isSupportedChain ||
       !userAddress ||
       !effectiveLatched.stakeTokenAddress ||
-      !effectiveLatched.neededCooldownInitially
+      !shouldIncludeCooldownStep
     ) {
       return undefined
     }
@@ -205,7 +378,7 @@ export function useUnstakeAaveStakeTokenSteps({
     isSupportedChain,
     userAddress,
     effectiveLatched.stakeTokenAddress,
-    effectiveLatched.neededCooldownInitially,
+    shouldIncludeCooldownStep,
   ])
 
   const redeemTxConfig = useMemo<TransactionConfig | undefined>(() => {
@@ -265,13 +438,45 @@ export function useUnstakeAaveStakeTokenSteps({
 
   const handleSuccess = useCallback(() => refetchBalances(), [refetchBalances])
 
+  const handleCooldownTxChange = useCallback(
+    (tx: ManagedResult) => {
+      setCooldownTx(tx)
+
+      if (isTransactionSuccess(tx)) {
+        const txKey = tx.result.data?.transactionHash ?? tx.execution.data ?? 'confirmed'
+        const confirmedNow = getCurrentUnixSeconds()
+
+        setNowSeconds(confirmedNow)
+
+        setCooldownConfirmation(prev =>
+          prev?.scopeKey === scopeKey && prev.txKey === txKey
+            ? prev
+            : {
+                scopeKey,
+                txKey,
+                confirmedAtSeconds: confirmedNow,
+                prevCooldownTimestamp: aaveStake?.cooldownTimestamp ?? 0n,
+              }
+        )
+      }
+    },
+    [scopeKey, aaveStake?.cooldownTimestamp]
+  )
+
+  const effectiveCooldownTx = isExpiredInSessionCooldown ? undefined : cooldownTx
+
   const isCooldownSendEnabled = Boolean(
     enabled && isCooldownActivated && !isCooldownComplete && cooldownTxConfig
   )
 
-  // Only enable gas estimation for redeem() after cooldown() is active on-chain
+  // Only enable gas estimation and sending for redeem() while an active unstake window exists
   const isRedeemSendEnabled = Boolean(
-    enabled && isRedeemActivated && isCooldownComplete && !isRedeemComplete && redeemTxConfig
+    enabled &&
+    isRedeemActivated &&
+    isCooldownComplete &&
+    hasUsableWindowForRedeem &&
+    !isRedeemComplete &&
+    redeemTxConfig
   )
 
   const cooldownStep = useMemo<TransactionStep>(
@@ -283,7 +488,7 @@ export function useUnstakeAaveStakeTokenSteps({
         gasless: false,
         type: 'Gas transaction',
       },
-      transaction: cooldownTx,
+      transaction: effectiveCooldownTx,
       isComplete: () => isCooldownComplete,
       onActivated: () => setIsCooldownActivated(true),
       onDeactivated: () => setIsCooldownActivated(false),
@@ -312,18 +517,19 @@ export function useUnstakeAaveStakeTokenSteps({
           labels: cooldownLabels,
           txConfig: cooldownTxConfig,
           enabled: isCooldownSendEnabled,
-          onTransactionChange: setCooldownTx,
+          onTransactionChange: handleCooldownTxChange,
         })
       },
     }),
     [
       cooldownLabels,
-      cooldownTx,
+      effectiveCooldownTx,
       isCooldownComplete,
       handleSuccess,
       enabled,
       cooldownTxConfig,
       isCooldownSendEnabled,
+      handleCooldownTxChange,
     ]
   )
 
@@ -342,7 +548,10 @@ export function useUnstakeAaveStakeTokenSteps({
       onDeactivated: () => setIsRedeemActivated(false),
       onSuccess: handleSuccess,
       renderAction: () => {
-        if (!enabled && !isRedeemComplete) {
+        if (
+          (!enabled || (!hasUsableWindowForRedeem && !canReactivateImmediately)) &&
+          !isRedeemComplete
+        ) {
           return createElement(
             Button,
             {
@@ -373,6 +582,8 @@ export function useUnstakeAaveStakeTokenSteps({
       redeemLabels,
       redeemTx,
       isRedeemComplete,
+      hasUsableWindowForRedeem,
+      canReactivateImmediately,
       handleSuccess,
       enabled,
       redeemTxConfig,
@@ -382,13 +593,8 @@ export function useUnstakeAaveStakeTokenSteps({
 
   const steps = useMemo<TransactionStep[]>(() => {
     if (!effectiveLatched.hadAaveStake) return []
-    return effectiveLatched.neededCooldownInitially ? [cooldownStep, redeemStep] : [redeemStep]
-  }, [
-    effectiveLatched.hadAaveStake,
-    effectiveLatched.neededCooldownInitially,
-    cooldownStep,
-    redeemStep,
-  ])
+    return shouldIncludeCooldownStep ? [cooldownStep, redeemStep] : [redeemStep]
+  }, [effectiveLatched.hadAaveStake, shouldIncludeCooldownStep, cooldownStep, redeemStep])
 
   return {
     steps,

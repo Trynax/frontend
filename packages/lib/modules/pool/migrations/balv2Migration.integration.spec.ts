@@ -277,7 +277,10 @@ async function executeBalV2Exit({
 }: {
   oldPool: SourceBalV2PoolInfo
   exactBptAmountIn: bigint
-}): Promise<BalV3ReceivedToken[]> {
+}): Promise<{
+  receivedTokens: BalV3ReceivedToken[]
+  expectedNonBptAmountsOut: bigint[]
+}> {
   const exitMode = resolveBalV2ExitMode(oldPool)
   expect(exitMode).not.toBe('pausedBlocked')
 
@@ -343,6 +346,14 @@ async function executeBalV2Exit({
     isSameAddress(asset, oldPool.id) ? 0n : (rawWithSlippage[index] ?? 0n)
   )
 
+  const expectedNonBptAmountsOut = oldPool.vaultAssets.reduce<bigint[]>((acc, asset, index) => {
+    if (!isSameAddress(asset, oldPool.id)) {
+      acc.push(vaultRawAmountsOut[index] ?? 0n)
+    }
+
+    return acc
+  }, [])
+
   const calldata = buildBalV2RemoveCallData({
     poolId: oldPool.poolId,
     userAddress: defaultTestUserAccount,
@@ -365,7 +376,10 @@ async function executeBalV2Exit({
 
   expect(exitReceipt.status).toBe('success')
 
-  return parseBalV3RemoveReceipt(exitReceipt.logs, defaultTestUserAccount, outputTokens)
+  return {
+    receivedTokens: parseBalV3RemoveReceipt(exitReceipt.logs, defaultTestUserAccount, outputTokens),
+    expectedNonBptAmountsOut,
+  }
 }
 
 async function depositExitTokensIntoFrontierV3({
@@ -587,7 +601,7 @@ describe.runIf(isChainSupported(GqlChainValues.Mainnet))(
 
         expect(unstakedBpt).toBe(bptAmount)
 
-        const receivedTokens = await executeBalV2Exit({
+        const { receivedTokens, expectedNonBptAmountsOut } = await executeBalV2Exit({
           oldPool: V2_20WSTETH_80AAVE,
           exactBptAmountIn: unstakedBpt,
         })
@@ -600,6 +614,7 @@ describe.runIf(isChainSupported(GqlChainValues.Mainnet))(
 
         expect(receivedWstEth?.rawAmount).toBeGreaterThan(0n)
         expect(receivedAave?.rawAmount).toBeGreaterThan(0n)
+        expect(receivedTokens.map(token => token.rawAmount)).toEqual(expectedNonBptAmountsOut)
 
         const bptAfter = await getTokenUserBalance({
           client: mainnetTestPublicClient,
@@ -671,7 +686,7 @@ describe.runIf(isChainSupported(GqlChainValues.Mainnet))(
           (await mainnetTestPublicClient.waitForTransactionReceipt({ hash: withdrawHash })).status
         ).toBe('success')
 
-        const receivedTokens = await executeBalV2Exit({
+        const { receivedTokens } = await executeBalV2Exit({
           oldPool: V2_B_50USDC_50WETH,
           exactBptAmountIn: bptAmount,
         })
@@ -712,7 +727,7 @@ describe.runIf(isChainSupported(GqlChainValues.Mainnet))(
           balance: bptAmount,
         })
 
-        const receivedTokens = await executeBalV2Exit({
+        const { receivedTokens, expectedNonBptAmountsOut } = await executeBalV2Exit({
           oldPool: V2_GHO_USDT_USDC,
           exactBptAmountIn: bptAmount,
         })
@@ -724,6 +739,7 @@ describe.runIf(isChainSupported(GqlChainValues.Mainnet))(
         expect(receivedGho?.rawAmount).toBeGreaterThan(0n)
         expect(receivedUsdc?.rawAmount).toBeGreaterThan(0n)
         expect(receivedUsdt?.rawAmount).toBeGreaterThan(0n)
+        expect(receivedTokens.map(token => token.rawAmount)).toEqual(expectedNonBptAmountsOut)
 
         // BPT slot must never appear in receivedTokens
         expect(

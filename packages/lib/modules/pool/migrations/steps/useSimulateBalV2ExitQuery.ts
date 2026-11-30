@@ -87,9 +87,15 @@ export function getBalV2ExpectedOutputTokens(oldPool: SourceBalV2PoolInfo): BalV
   return outputs
 }
 
+const ONE_E18 = 10n ** 18n
+
 /**
- * Computes off-chain proportional recovery amounts matching Balancer V2's RecoveryMode exit math:
- * `amountOut[i] = (balance[i] * exactBptAmountIn) / supply` (with `0n` at the BPT index).
+ * Computes off-chain proportional recovery amounts matching Balancer V2's
+ * `BasePoolMath.computeProportionalAmountsOut` (used by both `ComposableStablePool` and
+ * `RecoveryMode` Weighted pools):
+ * 1. `bptRatio = exactBptAmountIn.divDown(supply)` -> `(exactBptAmountIn * 1e18) / supply`
+ * 2. `amountOut[i] = balance[i].mulDown(bptRatio)` -> `(balance[i] * bptRatio) / 1e18`
+ * with `0n` at the pool BPT index (ComposableStable).
  */
 export function computeBalV2RecoveryAmountsOut({
   vaultAssets,
@@ -108,11 +114,17 @@ export function computeBalV2RecoveryAmountsOut({
     return vaultAssets.map(() => 0n)
   }
 
+  const bptRatio = (exactBptAmountIn * ONE_E18) / supply
+
+  if (bptRatio <= 0n) {
+    return vaultAssets.map(() => 0n)
+  }
+
   return vaultAssets.map((asset, index) => {
     if (isSameAddress(asset, poolAddress)) return 0n
     const balance = vaultBalances[index] ?? 0n
     if (balance <= 0n) return 0n
-    return (balance * exactBptAmountIn) / supply
+    return (balance * bptRatio) / ONE_E18
   })
 }
 

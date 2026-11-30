@@ -29,8 +29,11 @@ import { BALANCER_V3_CONTRACTS, isBalV3SupportedChain } from './balv3.constants'
 const POOL_MIGRATIONS_URL =
   'https://raw.githubusercontent.com/frontier-fi/metadata/main/pools/migration.json'
 
-const FETCH_TIMEOUT_MS = 10_000
+const FETCH_TIMEOUT_MS = 5_000
+const RPC_REQUEST_TIMEOUT_MS = 3_500
+export const HYDRATION_DEADLINE_MS = 8_000
 const MIGRATIONS_CACHE_TTL_MS = mins(5).toMs()
+const PARTIAL_MIGRATIONS_CACHE_TTL_MS = mins(1).toMs()
 
 const VIEM_CHAINS_BY_ID: Record<number, Chain> = {
   [ChainId.MAINNET]: mainnet,
@@ -154,7 +157,8 @@ export type OnChainMulticallClient = {
 }
 
 export type HydrateCompactMigrationsOptions = {
-  getClient?: (chainId: number) => OnChainMulticallClient | undefined
+  getClient?: (chainId: number, signal?: AbortSignal) => OnChainMulticallClient | undefined
+  hydrationDeadlineMs?: number
 }
 
 type HydratedUnderlyingToken = {
@@ -332,7 +336,10 @@ function getServerRpcUrls(chainId: number): string[] {
   return [...new Set(urls)]
 }
 
-function createServerPublicClient(chainId: number): OnChainMulticallClient | undefined {
+function createServerPublicClient(
+  chainId: number,
+  signal?: AbortSignal
+): OnChainMulticallClient | undefined {
   const chain = VIEM_CHAINS_BY_ID[chainId]
   const urls = getServerRpcUrls(chainId)
 
@@ -341,7 +348,13 @@ function createServerPublicClient(chainId: number): OnChainMulticallClient | und
   const client = createPublicClient({
     chain,
     transport: fallback(
-      urls.map(url => http(url, { timeout: FETCH_TIMEOUT_MS, retryCount: 1 })),
+      urls.map(url =>
+        http(url, {
+          timeout: RPC_REQUEST_TIMEOUT_MS,
+          retryCount: 0,
+          ...(signal ? { fetchOptions: { signal } } : {}),
+        })
+      ),
       { rank: false }
     ),
   })
@@ -355,6 +368,72 @@ function createServerPublicClient(chainId: number): OnChainMulticallClient | und
         Array<{ status: 'success'; result: unknown } | { status: 'failure'; error: unknown }>
       >,
   }
+}
+
+function createScopedFetchSignal(
+  timeoutMs: number,
+  parentSignal?: AbortSignal
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
+  const onParentAbort = () => controller.abort()
+
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      controller.abort()
+    } else {
+      parentSignal.addEventListener('abort', onParentAbort, { once: true })
+    }
+  }
+
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer)
+      parentSignal?.removeEventListener('abort', onParentAbort)
+    },
+  }
+}
+
+function raceWithAbortSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal
+): Promise<{ timedOut: false; value: T } | { timedOut: true }> {
+  if (!signal) {
+    return promise.then(value => ({ timedOut: false as const, value }))
+  }
+
+  if (signal.aborted) {
+    // Suppress late rejections from already-started work after deadline expiry.
+    void promise.catch(() => undefined)
+    return Promise.resolve({ timedOut: true as const })
+  }
+
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      void promise.catch(() => undefined)
+      resolve({ timedOut: true })
+    }
+
+    signal.addEventListener('abort', onAbort, { once: true })
+
+    promise.then(
+      value => {
+        signal.removeEventListener('abort', onAbort)
+        resolve({ timedOut: false, value })
+      },
+      error => {
+        signal.removeEventListener('abort', onAbort)
+
+        if (signal.aborted) {
+          resolve({ timedOut: true })
+        } else {
+          reject(error)
+        }
+      }
+    )
+  })
 }
 
 export function parseCompactPoolRef(raw: string): ParsedPoolRef | undefined {
@@ -527,8 +606,12 @@ function getSourceLookupKey(protocol: 2 | 3, chain: AppChain, id: string): strin
 
 async function fetchSingleTargetHydrationPool(
   apiUrl: string,
-  ref: ParsedPoolRef
+  ref: ParsedPoolRef,
+  parentSignal?: AbortSignal
 ): Promise<HydratedTargetPool | undefined> {
+  if (parentSignal?.aborted) return undefined
+  const { signal, cleanup } = createScopedFetchSignal(FETCH_TIMEOUT_MS, parentSignal)
+
   try {
     const response = await fetch(apiUrl, {
       method: 'POST',
@@ -540,7 +623,7 @@ async function fetchSingleTargetHydrationPool(
           chain: ref.gqlChain,
         },
       }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal,
       next: { revalidate: mins(5).toSecs() },
     })
 
@@ -558,16 +641,20 @@ async function fetchSingleTargetHydrationPool(
     return pool
   } catch {
     return undefined
+  } finally {
+    cleanup()
   }
 }
 
 async function fetchTargetHydrationPools(
   apiUrl: string,
-  refs: ParsedPoolRef[]
+  refs: ParsedPoolRef[],
+  parentSignal?: AbortSignal
 ): Promise<HydratedTargetPool[]> {
-  if (refs.length === 0) return []
+  if (refs.length === 0 || parentSignal?.aborted) return []
 
   const byKey = new Map<string, HydratedTargetPool>()
+  const { signal, cleanup } = createScopedFetchSignal(FETCH_TIMEOUT_MS, parentSignal)
 
   try {
     const idIn = Array.from(new Set(refs.map(ref => ref.id.toLowerCase())))
@@ -580,7 +667,7 @@ async function fetchTargetHydrationPools(
         query: HYDRATE_TARGET_POOLS_QUERY,
         variables: { idIn, chainIn },
       }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      signal,
       next: { revalidate: mins(5).toSecs() },
     })
 
@@ -595,6 +682,12 @@ async function fetchTargetHydrationPools(
     }
   } catch {
     // Fall back to individual poolGetPool queries below when the batch call fails.
+  } finally {
+    cleanup()
+  }
+
+  if (parentSignal?.aborted) {
+    return Array.from(byKey.values())
   }
 
   const missingByKey = new Map<string, ParsedPoolRef>()
@@ -609,7 +702,9 @@ async function fetchTargetHydrationPools(
 
   if (missingByKey.size > 0) {
     const fallbackPools = await Promise.all(
-      Array.from(missingByKey.values()).map(ref => fetchSingleTargetHydrationPool(apiUrl, ref))
+      Array.from(missingByKey.values()).map(ref =>
+        fetchSingleTargetHydrationPool(apiUrl, ref, parentSignal)
+      )
     )
 
     for (const pool of fallbackPools) {
@@ -678,8 +773,10 @@ function mergeGaugeLists(explicit?: Address[], factoryFallback?: Address): Addre
 async function hydrateOnChainSourcePoolsForChain(
   chainId: number,
   pairs: CompactMigrationPair[],
-  client: OnChainMulticallClient
+  client: OnChainMulticallClient,
+  signal?: AbortSignal
 ): Promise<HydratedOnChainSourcePool[]> {
+  if (signal?.aborted) return []
   const uniqueSources = new Map<string, { ref: ParsedPoolRef; explicitGauges?: Address[] }>()
 
   for (const pair of pairs) {
@@ -864,6 +961,8 @@ async function hydrateOnChainSourcePoolsForChain(
     contracts: poolContracts,
   })
 
+  if (signal?.aborted) return []
+
   // Multicall 1b: V2 Vault.getPoolTokens(poolId) for resolved V2 poolIds
   const v2ResolvedMeta: Array<{
     entry: (typeof v2IndexMap)[number]
@@ -920,6 +1019,8 @@ async function hydrateOnChainSourcePoolsForChain(
           })),
         })
       : []
+
+  if (signal?.aborted) return []
 
   // Collect all unique token addresses across V3 and V2 pools
   const v3RawTokensByPool = new Map<string, Address[]>()
@@ -1014,6 +1115,8 @@ async function hydrateOnChainSourcePoolsForChain(
           contracts: tokenMetaContracts,
         })
       : []
+
+  if (signal?.aborted) return []
 
   // Collect non-zero V3 buffer underlying assets to fetch their symbol + decimals
   const bufferAssetByWrapped = new Map<Address, Address>()
@@ -1194,8 +1297,9 @@ async function hydrateOnChainSourcePoolsForChain(
 
 async function hydrateOnChainSourcePools(
   compactPairs: CompactMigrationPair[],
-  options?: HydrateCompactMigrationsOptions
-): Promise<HydratedOnChainSourcePool[]> {
+  options?: HydrateCompactMigrationsOptions,
+  deadlineSignal?: AbortSignal
+): Promise<{ sourcePools: HydratedOnChainSourcePool[]; hadTimeout: boolean }> {
   const pairsByChain = new Map<number, CompactMigrationPair[]>()
 
   for (const pair of compactPairs) {
@@ -1205,156 +1309,205 @@ async function hydrateOnChainSourcePools(
   }
 
   const getClient = options?.getClient ?? createServerPublicClient
+  let hadTimeout = false
 
   const results = await Promise.all(
     Array.from(pairsByChain.entries()).map(async ([chainId, chainPairs]) => {
-      const client = getClient(chainId)
+      const client = getClient(chainId, deadlineSignal)
       if (!client) return []
 
       try {
-        return await hydrateOnChainSourcePoolsForChain(chainId, chainPairs, client)
+        const outcome = await raceWithAbortSignal(
+          hydrateOnChainSourcePoolsForChain(chainId, chainPairs, client, deadlineSignal),
+          deadlineSignal
+        )
+
+        if (outcome.timedOut) {
+          hadTimeout = true
+
+          console.warn(
+            `Migration source pool hydration timed out on chain ${chainId}; continuing with partial results`
+          )
+
+          return []
+        }
+
+        return outcome.value
       } catch (error) {
+        if (deadlineSignal?.aborted) {
+          hadTimeout = true
+          return []
+        }
+
         console.error(`Unable to hydrate migration source pools on chain ${chainId}`, error)
         return []
       }
     })
   )
 
-  return results.flat()
+  return {
+    sourcePools: results.flat(),
+    hadTimeout,
+  }
 }
 
-export async function hydrateCompactMigrations(
+async function hydrateCompactMigrationsWithStatus(
   compactPairs: CompactMigrationPair[],
-  options?: HydrateCompactMigrationsOptions
-): Promise<Array<PoolMigration | undefined>> {
-  if (compactPairs.length === 0) return []
+  options?: HydrateCompactMigrationsOptions,
+  externalSignal?: AbortSignal
+): Promise<{ migrations: Array<PoolMigration | undefined>; isPartial: boolean }> {
+  if (compactPairs.length === 0) return { migrations: [], isPartial: false }
 
-  const targetRefs = compactPairs.map(pair => pair.new)
+  const deadlineMs = options?.hydrationDeadlineMs ?? HYDRATION_DEADLINE_MS
 
-  const [sourcePools, targetPools] = await Promise.all([
-    hydrateOnChainSourcePools(compactPairs, options),
-    fetchTargetHydrationPools(getFrontierApiUrl(), targetRefs),
-  ])
+  const { signal: deadlineSignal, cleanup } = createScopedFetchSignal(deadlineMs, externalSignal)
 
-  const sourceByKey = new Map<string, HydratedOnChainSourcePool>(
-    sourcePools.map(pool => [getSourceLookupKey(pool.protocol, pool.chain, pool.id), pool])
-  )
+  try {
+    const targetRefs = compactPairs.map(pair => pair.new)
 
-  const targetByKey = new Map<string, HydratedTargetPool>(
-    targetPools.map(pool => [getPoolLookupKey(pool.chain, pool.id), pool])
-  )
+    const [{ sourcePools, hadTimeout }, targetOutcome] = await Promise.all([
+      hydrateOnChainSourcePools(compactPairs, options, deadlineSignal),
+      raceWithAbortSignal(
+        fetchTargetHydrationPools(getFrontierApiUrl(), targetRefs, deadlineSignal),
+        deadlineSignal
+      ),
+    ])
 
-  return compactPairs.map(pair => {
-    const sourcePool = sourceByKey.get(
-      getSourceLookupKey(pair.old.protocol, pair.old.gqlChain, pair.old.id)
+    const targetPools = targetOutcome.timedOut ? [] : targetOutcome.value
+    const isPartial = hadTimeout || targetOutcome.timedOut
+
+    const sourceByKey = new Map<string, HydratedOnChainSourcePool>(
+      sourcePools.map(pool => [getSourceLookupKey(pool.protocol, pool.chain, pool.id), pool])
     )
 
-    const targetPool = targetByKey.get(getPoolLookupKey(pair.new.gqlChain, pair.new.id))
+    const targetByKey = new Map<string, HydratedTargetPool>(
+      targetPools.map(pool => [getPoolLookupKey(pool.chain, pool.id), pool])
+    )
 
-    if (!sourcePool || !targetPool) return undefined
-
-    const sortedSourceTokens = sourcePool.poolTokens
-      .filter(token => !isSameAddress(token.address, sourcePool.id))
-      .slice()
-      .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
-
-    if (sortedSourceTokens.length === 0) return undefined
-
-    const targetTokens = targetPool.poolTokens
-      .filter(token => !isSameAddress(token.address, targetPool.id))
-      .slice()
-      .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
-
-    const isPaused = Boolean(sourcePool.isPaused)
-
-    if (
-      targetTokens.length === 0 ||
-      !hasCompatibleMigrationTokenOverlap(
-        sortedSourceTokens,
-        targetTokens,
-        sourcePool.protocol === 3 ? isPaused : false
+    const migrations = compactPairs.map<PoolMigration | undefined>(pair => {
+      const sourcePool = sourceByKey.get(
+        getSourceLookupKey(pair.old.protocol, pair.old.gqlChain, pair.old.id)
       )
-    ) {
-      return undefined
-    }
 
-    const allGauges = mergeGaugeLists([...(pair.gauges ?? []), ...sourcePool.gaugeAddresses])
-    const primaryGaugeAddress = allGauges[0]
+      const targetPool = targetByKey.get(getPoolLookupKey(pair.new.gqlChain, pair.new.id))
 
-    const tokens: BalV3MigrationToken[] = sortedSourceTokens.map((token, index) => {
-      const isErc4626 = sourcePool.protocol === 3 && Boolean(token.isErc4626)
+      if (!sourcePool || !targetPool) return undefined
 
-      return {
-        index: token.index ?? index,
-        address: token.address.toLowerCase() as Address,
-        symbol: token.symbol,
-        decimals: token.decimals,
-        isErc4626,
-        unwrapOnExit:
-          sourcePool.protocol === 3 && !isPaused
-            ? shouldUnwrapSourceToken(token, targetTokens)
-            : false,
-        ...(token.underlyingToken
-          ? {
-              underlyingToken: {
-                address: token.underlyingToken.address.toLowerCase() as Address,
-                symbol: token.underlyingToken.symbol,
-                decimals: token.underlyingToken.decimals,
-              },
-            }
-          : {}),
+      const sortedSourceTokens = sourcePool.poolTokens
+        .filter(token => !isSameAddress(token.address, sourcePool.id))
+        .slice()
+        .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+
+      if (sortedSourceTokens.length === 0) return undefined
+
+      const targetTokens = targetPool.poolTokens
+        .filter(token => !isSameAddress(token.address, targetPool.id))
+        .slice()
+        .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+
+      const isPaused = Boolean(sourcePool.isPaused)
+
+      if (
+        targetTokens.length === 0 ||
+        !hasCompatibleMigrationTokenOverlap(
+          sortedSourceTokens,
+          targetTokens,
+          sourcePool.protocol === 3 ? isPaused : false
+        )
+      ) {
+        return undefined
       }
-    })
 
-    const targetInfo: TargetFrontierPoolInfo = {
-      protocol: 3,
-      chainId: pair.new.chainId,
-      id: pair.new.id,
-      ...(targetPool.name ? { name: targetPool.name } : {}),
-      ...(targetPool.symbol ? { symbol: targetPool.symbol } : {}),
-    }
+      const allGauges = mergeGaugeLists([...(pair.gauges ?? []), ...sourcePool.gaugeAddresses])
+      const primaryGaugeAddress = allGauges[0]
 
-    if (sourcePool.protocol === 2) {
+      const tokens: BalV3MigrationToken[] = sortedSourceTokens.map((token, index) => {
+        const isErc4626 = sourcePool.protocol === 3 && Boolean(token.isErc4626)
+
+        return {
+          index: token.index ?? index,
+          address: token.address.toLowerCase() as Address,
+          symbol: token.symbol,
+          decimals: token.decimals,
+          isErc4626,
+          unwrapOnExit:
+            sourcePool.protocol === 3 && !isPaused
+              ? shouldUnwrapSourceToken(token, targetTokens)
+              : false,
+          ...(token.underlyingToken
+            ? {
+                underlyingToken: {
+                  address: token.underlyingToken.address.toLowerCase() as Address,
+                  symbol: token.underlyingToken.symbol,
+                  decimals: token.underlyingToken.decimals,
+                },
+              }
+            : {}),
+        }
+      })
+
+      const targetInfo: TargetFrontierPoolInfo = {
+        protocol: 3,
+        chainId: pair.new.chainId,
+        id: pair.new.id,
+        ...(targetPool.name ? { name: targetPool.name } : {}),
+        ...(targetPool.symbol ? { symbol: targetPool.symbol } : {}),
+      }
+
+      if (sourcePool.protocol === 2) {
+        return {
+          old: {
+            protocol: 2,
+            chainId: pair.old.chainId,
+            id: sourcePool.id,
+            poolId: sourcePool.poolId,
+            name: sourcePool.name,
+            symbol: sourcePool.symbol,
+            type: sourcePool.type,
+            v2PoolKind: sourcePool.v2PoolKind,
+            ...(sourcePool.bptIndex !== undefined ? { bptIndex: sourcePool.bptIndex } : {}),
+            vaultAssets: sourcePool.vaultAssets,
+            ...(primaryGaugeAddress ? { gaugeAddress: primaryGaugeAddress } : {}),
+            ...(allGauges.length > 0 ? { gaugeAddresses: allGauges } : {}),
+            ...(pair.aaveStakeToken ? { aaveStakeToken: pair.aaveStakeToken } : {}),
+            isPaused,
+            isInRecoveryMode: Boolean(sourcePool.isInRecoveryMode),
+            tokens,
+          },
+          new: targetInfo,
+        }
+      }
+
       return {
         old: {
-          protocol: 2,
+          protocol: 3,
           chainId: pair.old.chainId,
           id: sourcePool.id,
-          poolId: sourcePool.poolId,
           name: sourcePool.name,
           symbol: sourcePool.symbol,
           type: sourcePool.type,
-          v2PoolKind: sourcePool.v2PoolKind,
-          ...(sourcePool.bptIndex !== undefined ? { bptIndex: sourcePool.bptIndex } : {}),
-          vaultAssets: sourcePool.vaultAssets,
           ...(primaryGaugeAddress ? { gaugeAddress: primaryGaugeAddress } : {}),
           ...(allGauges.length > 0 ? { gaugeAddresses: allGauges } : {}),
-          ...(pair.aaveStakeToken ? { aaveStakeToken: pair.aaveStakeToken } : {}),
           isPaused,
           isInRecoveryMode: Boolean(sourcePool.isInRecoveryMode),
           tokens,
         },
         new: targetInfo,
       }
-    }
+    })
 
-    return {
-      old: {
-        protocol: 3,
-        chainId: pair.old.chainId,
-        id: sourcePool.id,
-        name: sourcePool.name,
-        symbol: sourcePool.symbol,
-        type: sourcePool.type,
-        ...(primaryGaugeAddress ? { gaugeAddress: primaryGaugeAddress } : {}),
-        ...(allGauges.length > 0 ? { gaugeAddresses: allGauges } : {}),
-        isPaused,
-        isInRecoveryMode: Boolean(sourcePool.isInRecoveryMode),
-        tokens,
-      },
-      new: targetInfo,
-    }
-  })
+    return { migrations, isPartial }
+  } finally {
+    cleanup()
+  }
+}
+
+export async function hydrateCompactMigrations(
+  compactPairs: CompactMigrationPair[],
+  options?: HydrateCompactMigrationsOptions
+): Promise<Array<PoolMigration | undefined>> {
+  const { migrations } = await hydrateCompactMigrationsWithStatus(compactPairs, options)
+  return migrations
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1683,19 +1836,33 @@ export function resetPoolMigrationsCacheForTests(): void {
 
 async function fetchAndHydratePoolMigrations(
   options?: HydrateCompactMigrationsOptions
-): Promise<PoolMigration[]> {
-  try {
-    const res = await fetch(POOL_MIGRATIONS_URL, {
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      next: { revalidate: mins(5).toSecs() },
-    })
+): Promise<{ migrations: PoolMigration[]; isPartial: boolean }> {
+  const overallDeadlineMs = options?.hydrationDeadlineMs ?? HYDRATION_DEADLINE_MS
+  const { signal: overallSignal, cleanup } = createScopedFetchSignal(overallDeadlineMs)
 
-    if (!res.ok) return getFallbackMigrations()
+  try {
+    const { signal: metadataSignal, cleanup: cleanupMetadata } = createScopedFetchSignal(
+      Math.min(FETCH_TIMEOUT_MS, overallDeadlineMs),
+      overallSignal
+    )
+
+    let res: Response
+
+    try {
+      res = await fetch(POOL_MIGRATIONS_URL, {
+        signal: metadataSignal,
+        next: { revalidate: mins(5).toSecs() },
+      })
+    } finally {
+      cleanupMetadata()
+    }
+
+    if (!res.ok) return { migrations: getFallbackMigrations(), isPartial: true }
 
     const rawEntries = (await res.json()) as RawPoolMigrationEntry[]
 
     if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
-      return getFallbackMigrations()
+      return { migrations: getFallbackMigrations(), isPartial: false }
     }
 
     const expandedByIndex = new Map<number, PoolMigration>()
@@ -1711,14 +1878,19 @@ async function fetchAndHydratePoolMigrations(
       if (pair) compactEntries.push({ index, pair })
     })
 
+    let isPartial = false
+
     if (compactEntries.length > 0) {
-      const hydrated = await hydrateCompactMigrations(
+      const hydrated = await hydrateCompactMigrationsWithStatus(
         compactEntries.map(item => item.pair),
-        options
+        options,
+        overallSignal
       )
 
+      isPartial = hydrated.isPartial
+
       compactEntries.forEach((item, hydratedIndex) => {
-        const resolved = hydrated[hydratedIndex]
+        const resolved = hydrated.migrations[hydratedIndex]
         if (resolved) expandedByIndex.set(item.index, resolved)
       })
     }
@@ -1731,13 +1903,15 @@ async function fetchAndHydratePoolMigrations(
     })
 
     if (migrations.length === 0) {
-      return getFallbackMigrations()
+      return { migrations: getFallbackMigrations(), isPartial: true }
     }
 
-    return migrations
+    return { migrations, isPartial }
   } catch (error) {
     console.error('Unable to fetch pool migrations', error)
-    return getFallbackMigrations()
+    return { migrations: getFallbackMigrations(), isPartial: true }
+  } finally {
+    cleanup()
   }
 }
 
@@ -1750,28 +1924,40 @@ export async function getPoolMigrations(
     return cachedMigrations.value
   }
 
-  if (shouldCache && inFlightMigrations) {
+  const startRefresh = () => {
+    if (shouldCache && inFlightMigrations) {
+      return inFlightMigrations
+    }
+
+    const promise = fetchAndHydratePoolMigrations(options).then(({ migrations, isPartial }) => {
+      if (shouldCache && migrations.length > 0) {
+        const ttl = isPartial ? PARTIAL_MIGRATIONS_CACHE_TTL_MS : MIGRATIONS_CACHE_TTL_MS
+
+        cachedMigrations = {
+          value: migrations,
+          expiresAt: Date.now() + ttl,
+        }
+      }
+
+      return migrations
+    })
+
+    if (!shouldCache) {
+      return promise
+    }
+
+    inFlightMigrations = promise.finally(() => {
+      inFlightMigrations = undefined
+    })
+
     return inFlightMigrations
   }
 
-  const promise = fetchAndHydratePoolMigrations(options).then(migrations => {
-    if (shouldCache && migrations.length > 0) {
-      cachedMigrations = {
-        value: migrations,
-        expiresAt: Date.now() + MIGRATIONS_CACHE_TTL_MS,
-      }
-    }
-
-    return migrations
-  })
-
-  if (!shouldCache) {
-    return promise
+  // Serve stale cache immediately while refreshing in background so cache expiry never blocks SSR
+  if (shouldCache && cachedMigrations) {
+    void startRefresh()
+    return cachedMigrations.value
   }
 
-  inFlightMigrations = promise.finally(() => {
-    inFlightMigrations = undefined
-  })
-
-  return inFlightMigrations
+  return startRefresh()
 }
