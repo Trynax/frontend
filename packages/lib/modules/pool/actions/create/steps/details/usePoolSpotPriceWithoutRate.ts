@@ -49,6 +49,8 @@ export function usePoolSpotPriceWithoutRate() {
     (hasRateProviderB && !isRateBPending && (isRateBError || !rawRateTokenB || rawRateTokenB <= 0n))
 
   // if token has no rate provider, the rate is simply '1'
+  const rateTokenABigInt = rawRateTokenA && rawRateTokenA > 0n ? rawRateTokenA : 10n ** 18n
+  const rateTokenBBigInt = rawRateTokenB && rawRateTokenB > 0n ? rawRateTokenB : 10n ** 18n
   const rateTokenA = rawRateTokenA && rawRateTokenA > 0n ? formatUnits(rawRateTokenA, 18) : '1'
   const rateTokenB = rawRateTokenB && rawRateTokenB > 0n ? formatUnits(rawRateTokenB, 18) : '1'
 
@@ -60,5 +62,15 @@ export function usePoolSpotPriceWithoutRate() {
     ? bn(0).div(0)
     : adjustedPriceTokenA.div(adjustedPriceTokenB)
 
-  return { spotPriceWithoutRate, rateTokenA, rateTokenB, isRateLoading, isRateError }
+  return {
+    spotPriceWithoutRate,
+    rateTokenA,
+    rateTokenB,
+    rateTokenABigInt,
+    rateTokenBBigInt,
+    priceTokenA,
+    priceTokenB,
+    isRateLoading,
+    isRateError,
+  }
 }

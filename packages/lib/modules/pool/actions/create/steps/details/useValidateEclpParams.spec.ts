@@ -3,9 +3,14 @@ import { renderHook } from '@testing-library/react'
 import { useForm } from 'react-hook-form'
 import { zeroAddress } from 'viem'
 import { PoolType } from '@frontier-fi/sdk'
+import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { INITIAL_POOL_CREATION_FORM } from '../../constants'
 import { EclpConfigForm, PoolCreationForm, PoolCreationToken } from '../../types'
-import { useValidateEclpParams } from './useValidateEclpParams'
+import {
+  isNarrowEclpRelativeSpread,
+  NARROW_ECLP_SPREAD_WARNING,
+  useValidateEclpParams,
+} from './useValidateEclpParams'
 
 const lowerAddress = '0x0bfc9d54Fc184518A81162F8fB99c2eACa081202' as const
 const higherAddress = '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599' as const
@@ -26,6 +31,7 @@ vi.mock('../../PoolCreationFormProvider', () => ({
     const poolCreationForm = useForm<PoolCreationForm>({
       values: {
         ...INITIAL_POOL_CREATION_FORM,
+        network: GqlChainValues.Mainnet,
         poolType: PoolType.GyroE,
         poolTokens: mockPoolTokens,
       },
@@ -45,6 +51,18 @@ function makeToken(address: `0x${string}`): PoolCreationToken {
   }
 }
 
+describe('isNarrowEclpRelativeSpread', () => {
+  test('flags relative spreads strictly below 0.00001 (0.001%)', () => {
+    const one = 10n ** 18n
+    // (1.000001 - 0.999999) / 1 = 0.000002 < 0.00001
+    expect(isNarrowEclpRelativeSpread(999999000000000000n, 1000001000000000000n)).toBe(true)
+    // Exact boundary: (1.000005 - 0.999995) / 1 = 0.00001
+    expect(isNarrowEclpRelativeSpread(999995000000000000n, 1000005000000000000n)).toBe(false)
+    // Normal spread
+    expect(isNarrowEclpRelativeSpread(one, (one * 101n) / 100n)).toBe(false)
+  })
+})
+
 describe('useValidateEclpParams', () => {
   beforeEach(() => {
     mockPoolTokens = [makeToken(lowerAddress), makeToken(higherAddress)]
@@ -58,7 +76,10 @@ describe('useValidateEclpParams', () => {
   })
 
   test('validates valid E-CLP params in both sorted and inverted token orders', () => {
-    expect(renderHook(() => useValidateEclpParams()).result.current.isEclpParamsValid).toBe(true)
+    const sorted = renderHook(() => useValidateEclpParams()).result.current
+    expect(sorted.isEclpParamsValid).toBe(true)
+    expect(sorted.errorMessage).toBeNull()
+    expect(sorted.warningMessage).toBeNull()
 
     // Inverted token order with inverted params
     mockPoolTokens = [makeToken(higherAddress), makeToken(lowerAddress)]
@@ -70,7 +91,10 @@ describe('useValidateEclpParams', () => {
       lambda: '260',
     }
 
-    expect(renderHook(() => useValidateEclpParams()).result.current.isEclpParamsValid).toBe(true)
+    const inverted = renderHook(() => useValidateEclpParams()).result.current
+    expect(inverted.isEclpParamsValid).toBe(true)
+    expect(inverted.errorMessage).toBeNull()
+    expect(inverted.warningMessage).toBeNull()
   })
 
   test('rejects zero lower bound without throwing division-by-zero when token order is inverted', () => {
@@ -88,6 +112,75 @@ describe('useValidateEclpParams', () => {
     expect(result.current.errorMessage).toBe('E-CLP parameters must be greater than 0')
   })
 
+  test('rejects lambda below on-chain minimum (1) and above on-chain maximum (100,000,000)', () => {
+    mockEclpValues = {
+      ...mockEclpValues,
+      lambda: '0.5',
+    }
+
+    const tooLow = renderHook(() => useValidateEclpParams()).result.current
+    expect(tooLow.isEclpParamsValid).toBe(false)
+    expect(tooLow.errorMessage).toBe('Stretching factor (λ) must be between 1 and 100,000,000.')
+
+    mockEclpValues = {
+      ...mockEclpValues,
+      lambda: '100000001',
+    }
+
+    const tooHigh = renderHook(() => useValidateEclpParams()).result.current
+    expect(tooHigh.isEclpParamsValid).toBe(false)
+    expect(tooHigh.errorMessage).toBe('Stretching factor (λ) must be between 1 and 100,000,000.')
+  })
+
+  test('rejects bounds that fail the invariant denominator check with friendly copy', () => {
+    mockEclpValues = {
+      alpha: '0.999999',
+      beta: '1.000001',
+      peakPrice: '1',
+      lambda: '1',
+    }
+
+    const { result } = renderHook(() => useValidateEclpParams())
+    expect(result.current.isEclpParamsValid).toBe(false)
+    expect(result.current.errorMessage).toContain('on-chain numerical precision')
+    expect(result.current.warningMessage).toBeNull()
+  })
+
+  test('rejects bounds that collapse on inversion when token order is reversed', () => {
+    mockPoolTokens = [makeToken(higherAddress), makeToken(lowerAddress)]
+
+    mockEclpValues = {
+      alpha: '1',
+      beta: '1000000000000000001',
+      peakPrice: '1000',
+      lambda: '10',
+    }
+
+    const { result } = renderHook(() => useValidateEclpParams())
+    expect(result.current.isEclpParamsValid).toBe(false)
+    expect(result.current.errorMessage).toContain('collapse after token sorting')
+  })
+
+  test('emits a non-blocking soft warning when relative spread is below 0.001% but math passes', () => {
+    mockEclpValues = {
+      alpha: '0.999999',
+      beta: '1.000001',
+      peakPrice: '1',
+      lambda: '1000000',
+    }
+
+    const sorted = renderHook(() => useValidateEclpParams()).result.current
+    expect(sorted.isEclpParamsValid).toBe(true)
+    expect(sorted.errorMessage).toBeNull()
+    expect(sorted.warningMessage).toBe(NARROW_ECLP_SPREAD_WARNING)
+
+    // Same narrow spread in reversed token order
+    mockPoolTokens = [makeToken(higherAddress), makeToken(lowerAddress)]
+    const reversed = renderHook(() => useValidateEclpParams()).result.current
+    expect(reversed.isEclpParamsValid).toBe(true)
+    expect(reversed.warningMessage).toBe(NARROW_ECLP_SPREAD_WARNING)
+  })
+
   test('catches scientific-notation inputs cleanly instead of crashing parseAmount', () => {
     mockEclpValues = {
       alpha: '1e-7',
@@ -98,6 +191,6 @@ describe('useValidateEclpParams', () => {
 
     const { result } = renderHook(() => useValidateEclpParams())
     expect(result.current.isEclpParamsValid).toBe(false)
-    expect(result.current.errorMessage).toBeTruthy()
+    expect(result.current.errorMessage).toContain('without scientific notation')
   })
 })

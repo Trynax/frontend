@@ -45,7 +45,12 @@ export const MAX_SWAP_FEE_PERCENTAGE = 10
 export const REQUIRED_TOTAL_WEIGHT = 100
 export const MIN_AMPLIFICATION_PARAMETER = Number(STABLE_POOL_CONSTRAINTS.MIN_AMP)
 export const MAX_AMPLIFICATION_PARAMETER = Number(STABLE_POOL_CONSTRAINTS.MAX_AMP)
+export const MIN_LAMBDA = 1
 export const MAX_LAMBDA = 100000000
+// (beta - alpha) / midpoint(beta, alpha) >= 0.00001 <=> 200_000 * (beta - alpha) >= alpha + beta
+export const MIN_ECLP_RELATIVE_SPREAD_INVERSE = 200000n
+export const ECLP_SEED_SPOT_PRICE_WARN_PERCENT = 1
+export const ECLP_SEED_SPOT_PRICE_ACK_PERCENT = 5
 export const COW_AMM_RAW_WEIGHT_50 = parseUnits('1', DEFAULT_DECIMALS) // quirk for 50/50 pool, weight must be 1e18 for both tokens
 export const COW_AMM_RAW_WEIGHT_80 = parseUnits('8', DEFAULT_DECIMALS)
 export const COW_AMM_RAW_WEIGHT_20 = parseUnits('2', DEFAULT_DECIMALS)

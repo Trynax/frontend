@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Box, Heading, VStack } from '@chakra-ui/react'
 import { PoolCreationFormAction } from '../../PoolCreationFormAction'
 import { usePoolCreationForm } from '../../PoolCreationFormProvider'
@@ -8,6 +9,8 @@ import { isWeightedPool, isAutoRangePool, isCowPool, isEclpCreationDisabled } fr
 import { useFormState, useWatch } from 'react-hook-form'
 import { SeedPoolAlert } from './SeedPoolAlert'
 import { SeedAmountInput } from './SeedAmountInput'
+import { useEclpSeededSpotPrice } from './useEclpSeededSpotPrice'
+import { EclpSeedSpotPriceCheck } from './EclpSeedSpotPriceCheck'
 
 export function PoolFundStep() {
   const { poolAddress, poolCreationForm } = usePoolCreationForm()
@@ -18,12 +21,29 @@ export function PoolFundStep() {
   })
 
   const { hasValidationErrors } = useTokenInputsValidation()
+  const eclpSpotPriceCheck = useEclpSeededSpotPrice()
+  const [acknowledgedSpotPriceKey, setAcknowledgedSpotPriceKey] = useState<string | null>(null)
+
+  const hasAcceptedEclpSpotPriceRisk =
+    acknowledgedSpotPriceKey === eclpSpotPriceCheck.acknowledgementKey
+
+  const isEclpSpotPriceError = Boolean(
+    eclpSpotPriceCheck.result && 'error' in eclpSpotPriceCheck.result
+  )
+
+  const isEclpSpotPriceAckRequired = Boolean(
+    eclpSpotPriceCheck.result &&
+    !('error' in eclpSpotPriceCheck.result) &&
+    eclpSpotPriceCheck.result.severity === 'ack_required'
+  )
 
   const isTokenAmountsValid = !hasValidationErrors || (isAutoRangePool(poolType) && !poolAddress)
 
   const isWeightRiskRequired = isWeightedPool(poolType) || isCowPool(poolType)
 
-  const hasAcceptedRisks = isWeightRiskRequired ? hasAcceptedTokenWeightsRisk : true
+  const hasAcceptedRisks =
+    (isWeightRiskRequired ? hasAcceptedTokenWeightsRisk : true) &&
+    (isEclpSpotPriceAckRequired ? hasAcceptedEclpSpotPriceRisk : true)
 
   const formState = useFormState({ control: poolCreationForm.control })
 
@@ -31,6 +51,7 @@ export function PoolFundStep() {
     !formState.isValid ||
     !hasAcceptedRisks ||
     !isTokenAmountsValid ||
+    isEclpSpotPriceError ||
     isEclpCreationDisabled(poolType)
 
   const showTokenAmountInputs = !isAutoRangePool(poolType) || poolAddress
@@ -55,6 +76,19 @@ export function PoolFundStep() {
             ))}
 
             <SeedAmountProportions displayAlert />
+
+            <EclpSeedSpotPriceCheck
+              hasAcceptedSpotPriceRisk={hasAcceptedEclpSpotPriceRisk}
+              hasBothAmounts={eclpSpotPriceCheck.hasBothAmounts}
+              isGyroE={eclpSpotPriceCheck.isGyroE}
+              isRateError={eclpSpotPriceCheck.isRateError}
+              onAcceptedSpotPriceRiskChange={accepted =>
+                setAcknowledgedSpotPriceKey(accepted ? eclpSpotPriceCheck.acknowledgementKey : null)
+              }
+              result={eclpSpotPriceCheck.result}
+              token0Symbol={eclpSpotPriceCheck.token0Symbol}
+              token1Symbol={eclpSpotPriceCheck.token1Symbol}
+            />
           </>
         )}
 
