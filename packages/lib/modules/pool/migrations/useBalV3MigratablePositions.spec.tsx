@@ -5,17 +5,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { mswServer } from '@repo/lib/test/msw/server'
 import { testHook } from '@repo/lib/test/utils/custom-renderers'
+import { BALANCER_V2_CONTRACTS, isBalV2SupportedChain } from './balv2.constants'
 import { BALANCER_V3_CONTRACTS, isBalV3SupportedChain } from './balv3.constants'
 import {
   BALV3_MIGRATION_FALLBACKS,
   getPoolMigrations,
   hasCompatibleMigrationTokenOverlap,
+  OnChainMulticallClient,
   parseCompactMigrationItem,
   parseCompactPoolRef,
   PoolMigration,
+  resetPoolMigrationsCacheForTests,
 } from './getPoolMigrations'
 import { PoolMigrationsProvider, usePoolMigrations } from './PoolMigrationsProvider'
-import { useBalV3MigratablePositions } from './useBalV3MigratablePositions'
+import {
+  canRedeemAaveStakeWithoutWaiting,
+  isAaveCooldownWindowActive,
+  useBalV3MigratablePositions,
+} from './useBalV3MigratablePositions'
 
 const { useUserAccountMock, useReadContractsMock, useTokensMock, usdValueForTokenAddressMock } =
   vi.hoisted(() => ({
@@ -356,113 +363,268 @@ describe('getPoolMigrations', () => {
       },
     })
 
+    expect(parseCompactPoolRef('base/v2/0x2be9d6899432e988a8b71eb80ee29a49521e2cba')).toEqual({
+      protocol: 2,
+      gqlChain: GqlChainValues.Base,
+      chainId: 8453,
+      id: '0x2be9d6899432e988a8b71eb80ee29a49521e2cba',
+    })
+
     expect(
-      parseCompactPoolRef('base/v2/0x2be9d6899432e988a8b71eb80ee29a49521e2cba')
+      parseCompactPoolRef('monad/v2/0x2be9d6899432e988a8b71eb80ee29a49521e2cba')
     ).toBeUndefined()
+
+    expect(isBalV2SupportedChain(1)).toBe(true)
+    expect(isBalV2SupportedChain(8453)).toBe(true)
+    expect(isBalV2SupportedChain(143)).toBe(false)
   })
 
-  it('hydrates compact object mappings via Balancer V3 + Frontier GraphQL and infers unwrapOnExit', async () => {
+  function createMockOnChainClients(
+    handlersByChain: Record<
+      number,
+      (call: {
+        address: string
+        functionName: string
+        args?: readonly unknown[]
+      }) => { status: 'success'; result: unknown } | { status: 'failure'; error: Error }
+    >
+  ): (chainId: number) => OnChainMulticallClient | undefined {
+    return (chainId: number) => {
+      const handler = handlersByChain[chainId]
+      if (!handler) return undefined
+
+      return {
+        multicall: async ({ contracts }) =>
+          contracts.map(contract =>
+            handler({
+              address: contract.address.toLowerCase(),
+              functionName: contract.functionName,
+              args: contract.args,
+            })
+          ),
+      }
+    }
+  }
+
+  it('hydrates V3 and V2 compact mappings via on-chain RPC + Frontier GraphQL without calling api-v3.balancer.fi', async () => {
     const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const balancerApiSpy = vi.fn()
+
+    const v3BasePool = '0x2be9d6899432e988a8b71eb80ee29a49521e2cba'
+    const v3MonadPool = '0x2daa146dfb7eaef0038f9f15b2ec1e4de003f72b'
+    const v2WeightedV1Pool = '0x96646936b91d6b9d7d0c47c496afbf3d6ec7b6f8'
+    const v2ComposablePool = '0x8353157092ed8be69a9df8f95af097bbf33cb2af'
+
+    const v2WeightedPoolId =
+      '0x96646936b91d6b9d7d0c47c496afbf3d6ec7b6f8000200000000000000000019' as const
+
+    const v2ComposablePoolId =
+      '0x8353157092ed8be69a9df8f95af097bbf33cb2af0000000000000000000005d9' as const
+
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+
+    const tokenMeta: Record<string, { symbol: string; decimals: number; bufferAsset?: string }> = {
+      // Base V3 tokens
+      '0x0830820d1a9aa1554364752d6d8f55c836871b74': {
+        symbol: 'waBaswstETH',
+        decimals: 18,
+        bufferAsset: '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452',
+      },
+      '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452': { symbol: 'wstETH', decimals: 18 },
+      '0xd09acb80c1e8f2291862c4978a008791c9167003': {
+        symbol: 'tETH',
+        decimals: 18,
+        bufferAsset: zeroAddr, // non-buffered ERC-4626 must stay isErc4626: false
+      },
+      // Monad V3 tokens
+      '0x4e8aaecce10ad9394e96fe5f2bd4e587a7b04298': {
+        symbol: 'wnUSDT0',
+        decimals: 6,
+        bufferAsset: '0xe7cd86e13ac4309349f30b3435a9d337750fc82d',
+      },
+      '0xe7cd86e13ac4309349f30b3435a9d337750fc82d': { symbol: 'USDT0', decimals: 6 },
+      '0x82c370ba90e38ef6acd8b1b078d34fd86fc6bac9': {
+        symbol: 'wnAUSD',
+        decimals: 6,
+        bufferAsset: '0x00000000efe302beaa2b3e6e1b18d08d69a9012a',
+      },
+      '0x00000000efe302beaa2b3e6e1b18d08d69a9012a': { symbol: 'AUSD', decimals: 6 },
+      '0x8d5c2df3eef09088fcccf3376d8ecd0dd505f642': {
+        symbol: 'wnUSDC',
+        decimals: 6,
+        bufferAsset: '0x754704bc059f8c67012fed69bc8a327a5aafb603',
+      },
+      '0x754704bc059f8c67012fed69bc8a327a5aafb603': { symbol: 'USDC', decimals: 6 },
+      // Mainnet V2 tokens
+      '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': { symbol: 'USDC', decimals: 6 },
+      '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': { symbol: 'WETH', decimals: 18 },
+      '0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f': { symbol: 'GHO', decimals: 18 },
+      '0xdac17f958d2ee523a2206206994597c13d831ec7': { symbol: 'USDT', decimals: 6 },
+    }
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = (msg = 'revert') => ({ status: 'failure' as const, error: new Error(msg) })
+
+    const getClient = createMockOnChainClients({
+      8453: ({ address, functionName, args }) => {
+        if (address === v3BasePool && functionName === 'name') return ok('tETH waBaswstETH')
+        if (address === v3BasePool && functionName === 'symbol') return ok('tETH-waBaswstETH')
+
+        if (functionName === 'getPoolTokenInfo') {
+          return ok([
+            [
+              '0x0830820d1a9aa1554364752d6d8f55c836871b74',
+              '0xd09acb80c1e8f2291862c4978a008791c9167003',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+
+        if (functionName === 'getBufferAsset') {
+          const t = String(args?.[0] ?? '').toLowerCase()
+          return ok(tokenMeta[t]?.bufferAsset ?? zeroAddr)
+        }
+
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+      143: ({ address, functionName, args }) => {
+        if (address === v3MonadPool && functionName === 'name') {
+          return ok('wnAUSD / wnUSDC / wnUSDT0')
+        }
+
+        if (address === v3MonadPool && functionName === 'symbol') {
+          return ok('wnAUSD-wnUSDC-wnUSDT0')
+        }
+
+        if (functionName === 'getPoolTokenInfo') {
+          return ok([
+            [
+              '0x4e8aaecce10ad9394e96fe5f2bd4e587a7b04298',
+              '0x82c370ba90e38ef6acd8b1b078d34fd86fc6bac9',
+              '0x8d5c2df3eef09088fcccf3376d8ecd0dd505f642',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+
+        if (functionName === 'getBufferAsset') {
+          const t = String(args?.[0] ?? '').toLowerCase()
+          return ok(tokenMeta[t]?.bufferAsset ?? zeroAddr)
+        }
+
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+      1: ({ address, functionName, args }) => {
+        if (address === v2WeightedV1Pool) {
+          if (functionName === 'name') return ok('Balancer 50 USDC 50 WETH')
+          if (functionName === 'symbol') return ok('B-50USDC-50WETH')
+          if (functionName === 'getPoolId') return ok(v2WeightedPoolId)
+          if (functionName === 'getPausedState') return ok([false, 0n, 0n])
+          if (functionName === 'inRecoveryMode') return fail('Weighted V1 lacks inRecoveryMode')
+        }
+
+        if (address === v2ComposablePool) {
+          if (functionName === 'name') return ok('Balancer GHO/USDT/USDC')
+          if (functionName === 'symbol') return ok('GHO/USDT/USDC')
+          if (functionName === 'getPoolId') return ok(v2ComposablePoolId)
+          if (functionName === 'getPausedState') return ok([false, 0n, 0n])
+          if (functionName === 'inRecoveryMode') return ok(true)
+        }
+
+        if (functionName === 'getPoolGauge') {
+          const p = String(args?.[0] ?? '').toLowerCase()
+          if (p === v2WeightedV1Pool) return ok('0x9ab7b0c720b4c14e94a4b38896c79a416b793888')
+          return ok(zeroAddr)
+        }
+
+        if (functionName === 'getPoolTokens') {
+          const pid = String(args?.[0] ?? '').toLowerCase()
+
+          if (pid === v2WeightedPoolId) {
+            return ok([
+              [
+                '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+                '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+              ],
+              [100n, 200n],
+              1n,
+            ])
+          }
+
+          if (pid === v2ComposablePoolId) {
+            return ok([
+              [
+                '0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f',
+                v2ComposablePool,
+                '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+                '0xdac17f958d2ee523a2206206994597c13d831ec7',
+              ],
+              [100n, 999n, 200n, 300n],
+              1n,
+            ])
+          }
+        }
+
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+    })
 
     mswServer.use(
       http.get(MIGRATIONS_URL, () =>
         HttpResponse.json([
           {
-            old: 'base/v3/0x2be9d6899432e988a8b71eb80ee29a49521e2cba',
+            old: `base/v3/${v3BasePool}`,
             new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+            gauges: ['0x5b0ceddf480846b123a61732297aaa2e4388e93e'],
           },
           {
-            old: 'monad/v3/0x2daa146dfb7eaef0038f9f15b2ec1e4de003f72b',
+            old: `monad/v3/${v3MonadPool}`,
             new: 'monad/v3/0xdcf3c45696cc9e81ecc48330f7f0e764dae27c44',
+          },
+          {
+            old: `ethereum/v2/${v2WeightedV1Pool}`,
+            new: 'ethereum/v3/0x58B4C62dE18e1F8f0A0e1234567890abcdef1234',
+          },
+          {
+            old: `ethereum/v2/${v2ComposablePool}`,
+            new: 'ethereum/v3/0x86e0c250e5163a727a2785850c5884f48204136c',
+            gauges: ['0xf720e9133a5e8f81450226755469a473a134f212'],
+            aaveStakeToken: '0x9eDA81C21C273a82BE9Bbc19B6A6182212068101',
           },
         ])
       ),
-      http.post('https://api-v3.balancer.fi/graphql', () =>
-        HttpResponse.json({
-          data: {
-            poolGetPools: [
-              {
-                id: '0x2be9d6899432e988a8b71eb80ee29a49521e2cba',
-                chain: GqlChainValues.Base,
-                name: 'tETH waBaswstETH',
-                symbol: 'tETH-waBaswstETH',
-                type: 'STABLE',
-                dynamicData: { isPaused: false, isInRecoveryMode: false },
-                staking: { gauge: { gaugeAddress: '0x5b0ceddf480846b123a61732297aaa2e4388e93e' } },
-                poolTokens: [
-                  {
-                    index: 1,
-                    address: '0xd09acb80c1e8f2291862c4978a008791c9167003',
-                    symbol: 'tETH',
-                    decimals: 18,
-                    isErc4626: false,
-                    underlyingToken: null,
-                  },
-                  {
-                    index: 0,
-                    address: '0x0830820d1a9aa1554364752d6d8f55c836871b74',
-                    symbol: 'waBaswstETH',
-                    decimals: 18,
-                    isErc4626: true,
-                    underlyingToken: {
-                      address: '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452',
-                      symbol: 'wstETH',
-                      decimals: 18,
-                    },
-                  },
-                ],
-              },
-              {
-                id: '0x2daa146dfb7eaef0038f9f15b2ec1e4de003f72b',
-                chain: GqlChainValues.Monad,
-                name: 'wnAUSD / wnUSDC / wnUSDT0',
-                symbol: 'wnAUSD-wnUSDC-wnUSDT0',
-                type: 'STABLE',
-                dynamicData: { isPaused: false, isInRecoveryMode: false },
-                staking: null,
-                poolTokens: [
-                  {
-                    index: 0,
-                    address: '0x4e8aaecce10ad9394e96fe5f2bd4e587a7b04298',
-                    symbol: 'wnUSDT0',
-                    decimals: 6,
-                    isErc4626: true,
-                    underlyingToken: {
-                      address: '0xe7cd86e13ac4309349f30b3435a9d337750fc82d',
-                      symbol: 'USDT0',
-                      decimals: 6,
-                    },
-                  },
-                  {
-                    index: 1,
-                    address: '0x82c370ba90e38ef6acd8b1b078d34fd86fc6bac9',
-                    symbol: 'wnAUSD',
-                    decimals: 6,
-                    isErc4626: true,
-                    underlyingToken: {
-                      address: '0x00000000efe302beaa2b3e6e1b18d08d69a9012a',
-                      symbol: 'AUSD',
-                      decimals: 6,
-                    },
-                  },
-                  {
-                    index: 2,
-                    address: '0x8d5c2df3eef09088fcccf3376d8ecd0dd505f642',
-                    symbol: 'wnUSDC',
-                    decimals: 6,
-                    isErc4626: true,
-                    underlyingToken: {
-                      address: '0x754704bc059f8c67012fed69bc8a327a5aafb603',
-                      symbol: 'USDC',
-                      decimals: 6,
-                    },
-                  },
-                ],
-              },
-            ],
-          },
-        })
-      ),
+      http.post('https://api-v3.balancer.fi/graphql', () => {
+        balancerApiSpy()
+        return HttpResponse.error()
+      }),
       http.post(frontierApiUrl, () =>
         HttpResponse.json({
           data: {
@@ -509,27 +671,75 @@ describe('getPoolMigrations', () => {
                   },
                 ],
               },
+              {
+                id: '0x58b4c62de18e1f8f0a0e1234567890abcdef1234',
+                chain: GqlChainValues.Mainnet,
+                name: 'Frontier GYROE USDC/WETH',
+                symbol: '0xFF-USDC-WETH',
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0x86e0c250e5163a727a2785850c5884f48204136c',
+                chain: GqlChainValues.Mainnet,
+                name: 'Frontier Boosted GHO/USDT/USDC',
+                symbol: '0xFF-GHO-USDT-USDC',
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0xc71ea051a5f82c67adcf634c36ffe6334793d24c',
+                    useUnderlyingForAddRemove: true,
+                    underlyingToken: { address: '0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f' },
+                  },
+                  {
+                    index: 1,
+                    address: '0xd4fa2d31b7968e448877f69a96de69f5de8cd23e',
+                    useUnderlyingForAddRemove: true,
+                    underlyingToken: { address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48' },
+                  },
+                  {
+                    index: 2,
+                    address: '0x7bc3485026ac48b6cf9baf0a377477fff5703af8',
+                    useUnderlyingForAddRemove: true,
+                    underlyingToken: { address: '0xdac17f958d2ee523a2206206994597c13d831ec7' },
+                  },
+                ],
+              },
             ],
           },
         })
       )
     )
 
-    const migrations = await getPoolMigrations()
+    const migrations = await getPoolMigrations({ getClient })
 
-    expect(migrations).toHaveLength(2)
+    expect(balancerApiSpy).not.toHaveBeenCalled()
+    expect(migrations).toHaveLength(4)
 
-    const [baseMigration, monadMigration] = migrations
+    const [baseMigration, monadMigration, v2WeightedMigration, v2ComposableMigration] = migrations
 
     expect(baseMigration).toEqual({
       old: {
         protocol: 3,
         chainId: 8453,
-        id: '0x2be9d6899432e988a8b71eb80ee29a49521e2cba',
+        id: v3BasePool,
         name: 'tETH waBaswstETH',
         symbol: 'tETH-waBaswstETH',
-        type: 'STABLE',
+        type: 'V3',
         gaugeAddress: '0x5b0ceddf480846b123a61732297aaa2e4388e93e',
+        gaugeAddresses: ['0x5b0ceddf480846b123a61732297aaa2e4388e93e'],
         isPaused: false,
         isInRecoveryMode: false,
         tokens: [
@@ -567,20 +777,104 @@ describe('getPoolMigrations', () => {
     expect(monadMigration?.old.tokens[0]?.unwrapOnExit).toBe(false) // dropped wnUSDT0
     expect(monadMigration?.old.tokens[1]?.unwrapOnExit).toBe(true) // wnAUSD -> waMonAUSD
     expect(monadMigration?.old.tokens[2]?.unwrapOnExit).toBe(true) // wnUSDC -> waMonUSDC
+
+    // V2 Weighted V1 fallback when inRecoveryMode reverts + Mainnet gauge factory fallback
+    expect(v2WeightedMigration?.old).toMatchObject({
+      protocol: 2,
+      chainId: 1,
+      id: v2WeightedV1Pool,
+      poolId: v2WeightedPoolId,
+      v2PoolKind: 'standard',
+      isPaused: false,
+      isInRecoveryMode: false,
+      gaugeAddress: '0x9ab7b0c720b4c14e94a4b38896c79a416b793888',
+      gaugeAddresses: ['0x9ab7b0c720b4c14e94a4b38896c79a416b793888'],
+      vaultAssets: [
+        '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+        '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+      ],
+    })
+
+    // V2 ComposableStable detects bptIndex, strips BPT from tokens, preserves vaultAssets & aaveStakeToken
+    expect(v2ComposableMigration?.old).toMatchObject({
+      protocol: 2,
+      chainId: 1,
+      id: v2ComposablePool,
+      poolId: v2ComposablePoolId,
+      v2PoolKind: 'composableStable',
+      bptIndex: 1,
+      isInRecoveryMode: true,
+      aaveStakeToken: '0x9eda81c21c273a82be9bbc19b6a6182212068101',
+      vaultAssets: [
+        '0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f',
+        v2ComposablePool,
+        '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+        '0xdac17f958d2ee523a2206206994597c13d831ec7',
+      ],
+    })
+
+    expect(v2ComposableMigration?.old.tokens.map(t => t.symbol)).toEqual(['GHO', 'USDC', 'USDT'])
   })
 
-  it('falls back to poolGetPool for zero-TVL pools omitted from poolGetPools and ignores non-V3/missing pools', async () => {
+  it('falls back to Frontier poolGetPool for zero-TVL targets omitted from poolGetPools and drops unreadable source pools', async () => {
     const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const curvanceSource = '0x47a4aaf5bbe897c4558c5780b150535eee6aa58b'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+
+    const tokenMeta: Record<string, { symbol: string; decimals: number; bufferAsset?: string }> = {
+      '0x215394b5677cb7a18b6fa8cc2cd155c024ee6b2e': {
+        symbol: 'blbUSDC',
+        decimals: 6,
+        bufferAsset: '0x754704bc059f8c67012fed69bc8a327a5aafb603',
+      },
+      '0x754704bc059f8c67012fed69bc8a327a5aafb603': { symbol: 'USDC', decimals: 6 },
+      '0xc2ddc1004ca0d6cc4bfd1dcd03dcf855bed8e670': {
+        symbol: 'blbAUSD',
+        decimals: 6,
+        bufferAsset: '0x00000000efe302beaa2b3e6e1b18d08d69a9012a',
+      },
+      '0x00000000efe302beaa2b3e6e1b18d08d69a9012a': { symbol: 'AUSD', decimals: 6 },
+    }
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('revert') })
+
+    const getClient = createMockOnChainClients({
+      143: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === curvanceSource && functionName === 'name') return ok('Curvance AUSD-USDC')
+        if (address === curvanceSource && functionName === 'symbol') return ok('Curvance-AUSD-USDC')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === curvanceSource) {
+          return ok([
+            [
+              '0x215394b5677cb7a18b6fa8cc2cd155c024ee6b2e',
+              '0xc2ddc1004ca0d6cc4bfd1dcd03dcf855bed8e670',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused' && arg0 === curvanceSource) return ok(false)
+        if (functionName === 'isPoolInRecoveryMode' && arg0 === curvanceSource) return ok(false)
+        if (functionName === 'getBufferAsset') return ok(tokenMeta[arg0]?.bufferAsset ?? zeroAddr)
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+    })
 
     mswServer.use(
       http.get(MIGRATIONS_URL, () =>
         HttpResponse.json([
           {
-            old: 'monad/v3/0x47a4aaf5bbe897c4558c5780b150535eee6aa58b',
-            new: 'monad/v3/0x14884CD9aC81c018E6C5156F8785bD57BeeAB2C5',
-          },
-          {
-            old: 'monad/v3/0x9999999999999999999999999999999999999999',
+            old: `monad/v3/${curvanceSource}`,
             new: 'monad/v3/0x14884CD9aC81c018E6C5156F8785bD57BeeAB2C5',
           },
           {
@@ -589,124 +883,53 @@ describe('getPoolMigrations', () => {
           },
         ])
       ),
-      http.post('https://api-v3.balancer.fi/graphql', async ({ request }) => {
+      http.post(frontierApiUrl, async ({ request }) => {
         const body = (await request.json()) as {
           query?: string
-          variables?: { id?: string; chain?: string }
+          variables?: { id?: string }
         }
 
         if (body.query?.includes('poolGetPools')) {
           return HttpResponse.json({
-            data: {
-              poolGetPools: [],
-            },
-          })
-        }
-
-        if (body.variables?.id === '0x47a4aaf5bbe897c4558c5780b150535eee6aa58b') {
-          return HttpResponse.json({
-            data: {
-              poolGetPool: {
-                id: '0x47a4aaf5bbe897c4558c5780b150535eee6aa58b',
-                chain: GqlChainValues.Monad,
-                protocolVersion: 3,
-                name: 'Curvance AUSD-USDC',
-                symbol: 'Curvance-AUSD-USDC',
-                type: 'STABLE',
-                dynamicData: { isPaused: false, isInRecoveryMode: false },
-                staking: null,
-                poolTokens: [
-                  {
-                    index: 0,
-                    address: '0x215394b5677cb7a18b6fa8cc2cd155c024ee6b2e',
-                    symbol: 'blbUSDC',
-                    decimals: 6,
-                    isErc4626: true,
-                    underlyingToken: {
-                      address: '0x754704bc059f8c67012fed69bc8a327a5aafb603',
-                      symbol: 'USDC',
-                      decimals: 6,
-                    },
-                  },
-                  {
-                    index: 1,
-                    address: '0xc2ddc1004ca0d6cc4bfd1dcd03dcf855bed8e670',
-                    symbol: 'blbAUSD',
-                    decimals: 6,
-                    isErc4626: true,
-                    underlyingToken: {
-                      address: '0x00000000efe302beaa2b3e6e1b18d08d69a9012a',
-                      symbol: 'AUSD',
-                      decimals: 6,
-                    },
-                  },
-                ],
-              },
-            },
-          })
-        }
-
-        if (body.variables?.id === '0x9999999999999999999999999999999999999999') {
-          return HttpResponse.json({
-            data: {
-              poolGetPool: {
-                id: '0x9999999999999999999999999999999999999999',
-                chain: GqlChainValues.Monad,
-                protocolVersion: 2,
-                name: 'Legacy V2 Pool',
-                symbol: 'LEGACY-V2',
-                type: 'WEIGHTED',
-                dynamicData: { isPaused: false, isInRecoveryMode: false },
-                staking: null,
-                poolTokens: [],
-              },
-            },
+            data: { poolGetPools: [] },
           })
         }
 
         return HttpResponse.json({
-          data: null,
-          errors: [{ message: 'Pool does not exist' }],
-        })
-      }),
-      http.post(frontierApiUrl, () =>
-        HttpResponse.json({
           data: {
-            poolGetPools: [
-              {
-                id: '0x14884cd9ac81c018e6c5156f8785bd57beeab2c5',
-                chain: GqlChainValues.Monad,
-                name: 'Curvance blbUSDC-blbAUSD',
-                symbol: '0xFF-blbUSDC-blbAUSD',
-                poolTokens: [
-                  {
-                    index: 0,
-                    address: '0x215394b5677cb7a18b6fa8cc2cd155c024ee6b2e',
-                    useUnderlyingForAddRemove: true,
-                    underlyingToken: {
-                      address: '0x754704bc059f8c67012fed69bc8a327a5aafb603',
-                    },
+            poolGetPool: {
+              id: '0x14884cd9ac81c018e6c5156f8785bd57beeab2c5',
+              chain: GqlChainValues.Monad,
+              protocolVersion: 3,
+              name: 'Curvance blbUSDC-blbAUSD',
+              symbol: '0xFF-blbUSDC-blbAUSD',
+              poolTokens: [
+                {
+                  index: 0,
+                  address: '0x215394b5677cb7a18b6fa8cc2cd155c024ee6b2e',
+                  useUnderlyingForAddRemove: true,
+                  underlyingToken: {
+                    address: '0x754704bc059f8c67012fed69bc8a327a5aafb603',
                   },
-                  {
-                    index: 1,
-                    address: '0xc2ddc1004ca0d6cc4bfd1dcd03dcf855bed8e670',
-                    useUnderlyingForAddRemove: true,
-                    underlyingToken: {
-                      address: '0x00000000efe302beaa2b3e6e1b18d08d69a9012a',
-                    },
+                },
+                {
+                  index: 1,
+                  address: '0xc2ddc1004ca0d6cc4bfd1dcd03dcf855bed8e670',
+                  useUnderlyingForAddRemove: true,
+                  underlyingToken: {
+                    address: '0x00000000efe302beaa2b3e6e1b18d08d69a9012a',
                   },
-                ],
-              },
-            ],
+                },
+              ],
+            },
           },
         })
-      )
+      })
     )
 
-    const migrations = await getPoolMigrations()
+    const migrations = await getPoolMigrations({ getClient })
 
     expect(migrations).toHaveLength(1)
-
     expect(migrations[0]?.old.symbol).toBe('Curvance-AUSD-USDC')
 
     expect(migrations[0]?.new).toEqual({
@@ -762,18 +985,18 @@ describe('getPoolMigrations', () => {
     // which does not match target waEthWETH
     const treeWethSource = [
       {
-        address: '0x0fe9060000000000000000000000000000000001',
+        address: '0x0fe9060000000000000000000000000000000001' as const,
         symbol: 'waEthLidoWETH',
         decimals: 18,
         isErc4626: true,
         underlyingToken: {
-          address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+          address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2' as const,
           symbol: 'WETH',
           decimals: 18,
         },
       },
       {
-        address: '0x7714670000000000000000000000000000000002',
+        address: '0x7714670000000000000000000000000000000002' as const,
         symbol: 'TREE',
         decimals: 18,
         isErc4626: false,
@@ -801,120 +1024,122 @@ describe('getPoolMigrations', () => {
 
   it('drops mismatched routes during hydrateCompactMigrations and keeps compatible ones', async () => {
     const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const avantPool = '0x234b49e87a7fff921a060c21d2c013291bbd7ff1'
+    const treePool = '0xdaba3d8ccf79ef289a7e2dbce51871b39ea445a2'
+    const alcxPool = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+
+    const tokenMeta: Record<string, { symbol: string; decimals: number; bufferAsset?: string }> = {
+      '0x0d9d740000000000000000000000000000000001': { symbol: 'avUSD', decimals: 18 },
+      '0x9e1acc0000000000000000000000000000000002': {
+        symbol: 'waMonAUSD',
+        decimals: 6,
+        bufferAsset: '0x00000000efe302beaa2b3e6e1b18d08d69a9012a',
+      },
+      '0x00000000efe302beaa2b3e6e1b18d08d69a9012a': { symbol: 'AUSD', decimals: 6 },
+      '0x0fe9060000000000000000000000000000000001': {
+        symbol: 'waEthLidoWETH',
+        decimals: 18,
+        bufferAsset: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+      },
+      '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': { symbol: 'WETH', decimals: 18 },
+      '0x7714670000000000000000000000000000000002': { symbol: 'TREE', decimals: 18 },
+      '0xdbdb4d16eda451d0503b854cf79d55697f90c8df': { symbol: 'ALCX', decimals: 18 },
+    }
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('revert') })
+
+    const getClient = createMockOnChainClients({
+      143: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === avantPool && functionName === 'name') return ok('Avant avUSD-AUSD')
+        if (address === avantPool && functionName === 'symbol') return ok('avUSD-AUSD')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === avantPool) {
+          return ok([
+            [
+              '0x0d9d740000000000000000000000000000000001',
+              '0x9e1acc0000000000000000000000000000000002',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getBufferAsset') return ok(tokenMeta[arg0]?.bufferAsset ?? zeroAddr)
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+      1: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === treePool && functionName === 'name') return ok('80TREE-20AavePrimeWETH')
+        if (address === treePool && functionName === 'symbol') return ok('80TREE-20AavePrimeWETH')
+        if (address === alcxPool && functionName === 'name') return ok('80ALCX-20WETH')
+        if (address === alcxPool && functionName === 'symbol') return ok('80ALCX-20WETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === treePool) {
+          return ok([
+            [
+              '0x0fe9060000000000000000000000000000000001',
+              '0x7714670000000000000000000000000000000002',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === alcxPool) {
+          return ok([
+            [
+              '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+              '0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(true)
+        if (functionName === 'isPoolInRecoveryMode') return ok(true)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(tokenMeta[arg0]?.bufferAsset ?? zeroAddr)
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+    })
 
     mswServer.use(
       http.get(MIGRATIONS_URL, () =>
         HttpResponse.json([
           {
-            old: 'monad/v3/0x234b49e87a7fff921a060c21d2c013291bbd7ff1',
+            old: `monad/v3/${avantPool}`,
             new: 'monad/v3/0x43b9B77653f4240E764546D921Df5C08B4c66a28',
           },
           {
-            old: 'ethereum/v3/0xdaba3d8ccf79ef289a7e2dbce51871b39ea445a2',
+            old: `ethereum/v3/${treePool}`,
             new: 'ethereum/v3/0xfbdC1B996B4A0AF6F2A049d3AA4a960099dEa1e9',
           },
           {
-            old: 'ethereum/v3/0x1535d7ca00323aa32bd62aeddf7ca651e4b95966',
+            old: `ethereum/v3/${alcxPool}`,
             new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
           },
         ])
-      ),
-      http.post('https://api-v3.balancer.fi/graphql', () =>
-        HttpResponse.json({
-          data: {
-            poolGetPools: [
-              {
-                id: '0x234b49e87a7fff921a060c21d2c013291bbd7ff1',
-                chain: GqlChainValues.Monad,
-                name: 'Avant avUSD-AUSD',
-                symbol: 'avUSD-AUSD',
-                type: 'STABLE',
-                dynamicData: { isPaused: false, isInRecoveryMode: false },
-                staking: null,
-                poolTokens: [
-                  {
-                    index: 0,
-                    address: '0x0d9d740000000000000000000000000000000001',
-                    symbol: 'avUSD',
-                    decimals: 18,
-                    isErc4626: false,
-                    underlyingToken: null,
-                  },
-                  {
-                    index: 1,
-                    address: '0x9e1acc0000000000000000000000000000000002',
-                    symbol: 'waMonAUSD',
-                    decimals: 6,
-                    isErc4626: true,
-                    underlyingToken: {
-                      address: '0x00000000efe302beaa2b3e6e1b18d08d69a9012a',
-                      symbol: 'AUSD',
-                      decimals: 6,
-                    },
-                  },
-                ],
-              },
-              {
-                id: '0xdaba3d8ccf79ef289a7e2dbce51871b39ea445a2',
-                chain: GqlChainValues.Mainnet,
-                name: '80TREE-20AavePrimeWETH',
-                symbol: '80TREE-20AavePrimeWETH',
-                type: 'WEIGHTED',
-                dynamicData: { isPaused: true, isInRecoveryMode: true },
-                staking: null,
-                poolTokens: [
-                  {
-                    index: 0,
-                    address: '0x0fe9060000000000000000000000000000000001',
-                    symbol: 'waEthLidoWETH',
-                    decimals: 18,
-                    isErc4626: true,
-                    underlyingToken: {
-                      address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
-                      symbol: 'WETH',
-                      decimals: 18,
-                    },
-                  },
-                  {
-                    index: 1,
-                    address: '0x7714670000000000000000000000000000000002',
-                    symbol: 'TREE',
-                    decimals: 18,
-                    isErc4626: false,
-                    underlyingToken: null,
-                  },
-                ],
-              },
-              {
-                id: '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966',
-                chain: GqlChainValues.Mainnet,
-                name: '80ALCX-20WETH',
-                symbol: '80ALCX-20WETH',
-                type: 'WEIGHTED',
-                dynamicData: { isPaused: true, isInRecoveryMode: true },
-                staking: null,
-                poolTokens: [
-                  {
-                    index: 0,
-                    address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
-                    symbol: 'WETH',
-                    decimals: 18,
-                    isErc4626: false,
-                    underlyingToken: null,
-                  },
-                  {
-                    index: 1,
-                    address: '0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
-                    symbol: 'ALCX',
-                    decimals: 18,
-                    isErc4626: false,
-                    underlyingToken: null,
-                  },
-                ],
-              },
-            ],
-          },
-        })
       ),
       http.post(frontierApiUrl, () =>
         HttpResponse.json({
@@ -980,10 +1205,829 @@ describe('getPoolMigrations', () => {
       )
     )
 
-    const migrations = await getPoolMigrations()
+    const migrations = await getPoolMigrations({ getClient })
 
     expect(migrations).toHaveLength(1)
-    expect(migrations[0]?.old.id).toBe('0x1535d7ca00323aa32bd62aeddf7ca651e4b95966')
+    expect(migrations[0]?.old.id).toBe(alcxPool)
+  })
+
+  it('enforces an overall hydration deadline and returns completed chains when one chain hangs', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const fastMainnetPool = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+    const slowBasePool = '0x2be9d6899432e988a8b71eb80ee29a49521e2cba'
+
+    const tokenMeta: Record<string, { symbol: string; decimals: number }> = {
+      '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': { symbol: 'WETH', decimals: 18 },
+      '0xdbdb4d16eda451d0503b854cf79d55697f90c8df': { symbol: 'ALCX', decimals: 18 },
+    }
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('revert') })
+
+    const fastMainnetClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === fastMainnetPool && functionName === 'name') return ok('80ALCX-20WETH')
+        if (address === fastMainnetPool && functionName === 'symbol') return ok('80ALCX-20WETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === fastMainnetPool) {
+          return ok([
+            [
+              '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+              '0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+    })
+
+    let baseSignalAborted = false
+
+    const getClient = (
+      chainId: number,
+      signal?: AbortSignal
+    ): OnChainMulticallClient | undefined => {
+      if (chainId === 1) return fastMainnetClient(1)
+
+      if (chainId === 8453) {
+        signal?.addEventListener('abort', () => {
+          baseSignalAborted = true
+        })
+
+        return {
+          multicall: () => new Promise(() => {}),
+        }
+      }
+
+      return undefined
+    }
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${fastMainnetPool}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+          {
+            old: `base/v3/${slowBasePool}`,
+            new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0x16b14c92bc1926d64a5ded68528a5135e4c00d23',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: '0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xc1d4d6608d346a3acbf1614881a8c11564143970',
+                chain: GqlChainValues.Base,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0x0830820d1a9aa1554364752d6d8f55c836871b74',
+                    useUnderlyingForAddRemove: true,
+                    underlyingToken: {
+                      address: '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452',
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const startedAt = Date.now()
+    const migrations = await getPoolMigrations({ getClient, hydrationDeadlineMs: 60 })
+    const elapsedMs = Date.now() - startedAt
+    warnSpy.mockRestore()
+
+    expect(elapsedMs).toBeLessThan(1_000)
+    expect(baseSignalAborted).toBe(true)
+    expect(migrations).toHaveLength(1)
+    expect(migrations[0]?.old.id).toBe(fastMainnetPool)
+  })
+
+  it('redacts DRPC_API_KEY from structured server error logs when on-chain hydration fails', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const secretKey = 'drpc-secret-test-key-998877'
+    vi.stubEnv('DRPC_API_KEY', secretKey)
+    vi.stubEnv('NEXT_PUBLIC_MIGRATIONS_FALLBACK', 'false')
+
+    const poolId = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+
+    const getClient = (): OnChainMulticallClient => ({
+      multicall: () =>
+        Promise.reject(
+          new Error(
+            `HTTP request failed. URL: https://lb.drpc.org/ogrpc?network=ethereum&dkey=${secretKey}`
+          )
+        ),
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${poolId}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () => HttpResponse.json({ data: { poolGetPools: [] } }))
+    )
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      const migrations = await getPoolMigrations({ getClient })
+      expect(migrations).toEqual([])
+      expect(errorSpy).toHaveBeenCalled()
+
+      const loggedOutput = errorSpy.mock.calls.map(args => args.join(' ')).join('\n')
+      expect(loggedOutput).toContain('[REDACTED]')
+      expect(loggedOutput).not.toContain(secretKey)
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('caches empty/fallback results briefly during outages so repeated requests do not stall', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MIGRATIONS_FALLBACK', 'false')
+    resetPoolMigrationsCacheForTests()
+
+    let metadataFetchCount = 0
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () => {
+        metadataFetchCount += 1
+        return HttpResponse.json({ error: 'upstream outage' }, { status: 503 })
+      })
+    )
+
+    try {
+      const first = await getPoolMigrations({ enableCacheInTests: true })
+      const second = await getPoolMigrations({ enableCacheInTests: true })
+
+      expect(first).toEqual([])
+      expect(second).toEqual([])
+      expect(metadataFetchCount).toBe(1)
+    } finally {
+      resetPoolMigrationsCacheForTests()
+    }
+  })
+
+  it('drops source pools when token decimals() fails instead of fabricating 18 decimals', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const brokenPool = '0x1111111111111111111111111111111111111111'
+    const healthyPool = '0x2222222222222222222222222222222222222222'
+    const usdc = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+    const weth = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'
+    const dai = '0x6b175474e89094c44da98b954eedeac495271d0f'
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('rpc failure') })
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+
+        if (address === brokenPool && functionName === 'name') return ok('Broken USDC/WETH')
+        if (address === brokenPool && functionName === 'symbol') return ok('BROKEN')
+        if (address === healthyPool && functionName === 'name') return ok('Healthy DAI/WETH')
+        if (address === healthyPool && functionName === 'symbol') return ok('HEALTHY')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === brokenPool) {
+          return ok([[usdc, weth], [], [], []])
+        }
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === healthyPool) {
+          return ok([[dai, weth], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+
+        if (functionName === 'symbol') {
+          if (address === usdc) return ok('USDC')
+          if (address === weth) return ok('WETH')
+          if (address === dai) return ok('DAI')
+        }
+
+        if (functionName === 'decimals') {
+          if (address === usdc) return fail()
+          if (address === weth) return ok(18)
+          if (address === dai) return ok(18)
+        }
+
+        return fail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${brokenPool}`,
+            new: 'ethereum/v3/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          },
+          {
+            old: `ethereum/v3/${healthyPool}`,
+            new: 'ethereum/v3/0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: usdc,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: weth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: dai,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: weth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const migrations = await getPoolMigrations({ getClient })
+      expect(migrations).toHaveLength(1)
+      expect(migrations[0]?.old.id).toBe(healthyPool)
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('drops non-recovery V2 ComposableStable V1 pools lacking getActualSupply while keeping V2+ pools', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const csV1Pool = '0x3333333333333333333333333333333333333333'
+    const csV1PoolId = `${csV1Pool}000000000000000000000001`
+    const csV2Pool = '0x4444444444444444444444444444444444444444'
+    const csV2PoolId = `${csV2Pool}000000000000000000000002`
+    const usdc = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+    const dai = '0x6b175474e89094c44da98b954eedeac495271d0f'
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('revert') })
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        if (address === csV1Pool) {
+          if (functionName === 'name') return ok('Legacy CS V1')
+          if (functionName === 'symbol') return ok('CS-V1')
+          if (functionName === 'getPoolId') return ok(csV1PoolId)
+          if (functionName === 'getPausedState') return ok([false, 0n, 0n])
+          if (functionName === 'inRecoveryMode') return ok(false)
+          if (functionName === 'getActualSupply') return fail()
+        }
+
+        if (address === csV2Pool) {
+          if (functionName === 'name') return ok('Modern CS V5')
+          if (functionName === 'symbol') return ok('CS-V5')
+          if (functionName === 'getPoolId') return ok(csV2PoolId)
+          if (functionName === 'getPausedState') return ok([false, 0n, 0n])
+          if (functionName === 'inRecoveryMode') return ok(false)
+          if (functionName === 'getActualSupply') return ok(1_000_000n)
+        }
+
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+
+        if (functionName === 'getPoolTokens') {
+          const pid = String(args?.[0] ?? '').toLowerCase()
+          if (pid === csV1PoolId) return ok([[csV1Pool, usdc, dai], [100n, 200n, 300n], 1n])
+          if (pid === csV2PoolId) return ok([[csV2Pool, usdc, dai], [100n, 200n, 300n], 1n])
+        }
+
+        if (functionName === 'symbol') {
+          if (address === usdc) return ok('USDC')
+          if (address === dai) return ok('DAI')
+        }
+
+        if (functionName === 'decimals') {
+          if (address === usdc) return ok(6)
+          if (address === dai) return ok(18)
+        }
+
+        return fail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v2/${csV1Pool}`,
+            new: 'ethereum/v3/0xcccccccccccccccccccccccccccccccccccccccc',
+          },
+          {
+            old: `ethereum/v2/${csV2Pool}`,
+            new: 'ethereum/v3/0xdddddddddddddddddddddddddddddddddddddddd',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0xcccccccccccccccccccccccccccccccccccccccc',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: usdc,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: dai,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xdddddddddddddddddddddddddddddddddddddddd',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: usdc,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: dai,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const migrations = await getPoolMigrations({ getClient })
+      expect(migrations).toHaveLength(1)
+      expect(migrations[0]?.old.id).toBe(csV2Pool)
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('treats an all-failure multicall batch as partial (1m TTL, redacted error log) so failed chains recover before 5m', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const secretKey = 'drpc-batch-secret-554433'
+    vi.stubEnv('DRPC_API_KEY', secretKey)
+    vi.stubEnv('NEXT_PUBLIC_MIGRATIONS_FALLBACK', 'false')
+    resetPoolMigrationsCacheForTests()
+
+    const mainnetPool = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+    const basePool = '0x2be9d6899432e988a8b71eb80ee29a49521e2cba'
+    const weth = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'
+    const alcx = '0xdbdb4d16eda451d0503b854cf79d55697f90c8df'
+    const teth = '0xd09acb80c1e8f2291862c4978a008791c9167003'
+    const wsteth = '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452'
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+
+    const rpcFail = () => ({
+      status: 'failure' as const,
+      error: new Error(
+        `HTTP request failed. URL: https://lb.drpc.org/ogrpc?network=ethereum&dkey=${secretKey}`
+      ),
+    })
+
+    let mainnetHealthy = false
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        if (!mainnetHealthy) return rpcFail()
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === mainnetPool && functionName === 'name') return ok('80ALCX-20WETH')
+        if (address === mainnetPool && functionName === 'symbol') return ok('80ALCX-20WETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === mainnetPool) {
+          return ok([[weth, alcx], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === weth) return ok('WETH')
+        if (functionName === 'symbol' && address === alcx) return ok('ALCX')
+        if (functionName === 'decimals' && (address === weth || address === alcx)) return ok(18)
+        return rpcFail()
+      },
+      8453: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === basePool && functionName === 'name') return ok('tETH-wstETH')
+        if (address === basePool && functionName === 'symbol') return ok('tETH-wstETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === basePool) {
+          return ok([[wsteth, teth], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === wsteth) return ok('wstETH')
+        if (functionName === 'symbol' && address === teth) return ok('tETH')
+        if (functionName === 'decimals' && (address === wsteth || address === teth)) return ok(18)
+        return rpcFail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${mainnetPool}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+          {
+            old: `base/v3/${basePool}`,
+            new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0x16b14c92bc1926d64a5ded68528a5135e4c00d23',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: weth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: alcx,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xc1d4d6608d346a3acbf1614881a8c11564143970',
+                chain: GqlChainValues.Base,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: wsteth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: teth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    let now = 1_700_000_000_000
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      // Cold start: Mainnet multicall resolves with all `failure` entries (viem allowFailure behavior)
+      const initial = await getPoolMigrations({ getClient, enableCacheInTests: true })
+      expect(initial.map(m => m.old.id)).toEqual([basePool])
+
+      const loggedOutput = errorSpy.mock.calls.map(args => args.join(' ')).join('\n')
+      expect(loggedOutput).toContain('[REDACTED]')
+      expect(loggedOutput).not.toContain(secretKey)
+
+      // Advance 65s (past 1-minute partial TTL, well before 5-minute full TTL) and restore Mainnet
+      mainnetHealthy = true
+      now += 65_000
+
+      // SWR call triggers background refresh
+      await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+      await waitFor(async () => {
+        const refreshed = await getPoolMigrations({ getClient, enableCacheInTests: true })
+        expect(refreshed.map(m => m.old.id)).toEqual([mainnetPool, basePool])
+      })
+    } finally {
+      nowSpy.mockRestore()
+      errorSpy.mockRestore()
+      resetPoolMigrationsCacheForTests()
+    }
+  })
+
+  it('merges partial refreshes with the previous good cache while dropping routes removed from migration.json', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    vi.stubEnv('NEXT_PUBLIC_MIGRATIONS_FALLBACK', 'false')
+    resetPoolMigrationsCacheForTests()
+
+    const mainnetPool = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+    const basePool = '0x2be9d6899432e988a8b71eb80ee29a49521e2cba'
+    const monadPool = '0x47a4aaf5bbe897c4558c5780b150535eee6aa58b'
+
+    const weth = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'
+    const alcx = '0xdbdb4d16eda451d0503b854cf79d55697f90c8df'
+    const teth = '0xd09acb80c1e8f2291862c4978a008791c9167003'
+    const wsteth = '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452'
+    const ausd = '0x00000000efe302beaa2b3e6e1b18d08d69a9012a'
+    const monUsdc = '0x754704bc059f8c67012fed69bc8a327a5aafb603'
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('rpc down') })
+
+    let mainnetHealthy = true
+    let mainnetSymbol = 'MAINNET-INITIAL'
+    let baseSymbol = 'BASE-INITIAL'
+    let includeMonadRoute = true
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        if (!mainnetHealthy) return fail()
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === mainnetPool && functionName === 'name') return ok(mainnetSymbol)
+        if (address === mainnetPool && functionName === 'symbol') return ok(mainnetSymbol)
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === mainnetPool) {
+          return ok([[weth, alcx], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === weth) return ok('WETH')
+        if (functionName === 'symbol' && address === alcx) return ok('ALCX')
+        if (functionName === 'decimals' && (address === weth || address === alcx)) return ok(18)
+        return fail()
+      },
+      8453: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === basePool && functionName === 'name') return ok(baseSymbol)
+        if (address === basePool && functionName === 'symbol') return ok(baseSymbol)
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === basePool) {
+          return ok([[wsteth, teth], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === wsteth) return ok('wstETH')
+        if (functionName === 'symbol' && address === teth) return ok('tETH')
+        if (functionName === 'decimals' && (address === wsteth || address === teth)) return ok(18)
+        return fail()
+      },
+      143: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === monadPool && functionName === 'name') return ok('MONAD-ROUTE')
+        if (address === monadPool && functionName === 'symbol') return ok('MONAD-ROUTE')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === monadPool) {
+          return ok([[ausd, monUsdc], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === ausd) return ok('AUSD')
+        if (functionName === 'symbol' && address === monUsdc) return ok('USDC')
+        if (functionName === 'decimals' && (address === ausd || address === monUsdc)) return ok(6)
+        return fail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${mainnetPool}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+          {
+            old: `base/v3/${basePool}`,
+            new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+          },
+          ...(includeMonadRoute
+            ? [
+                {
+                  old: `monad/v3/${monadPool}`,
+                  new: 'monad/v3/0x14884CD9aC81c018E6C5156F8785bD57BeeAB2C5',
+                },
+              ]
+            : []),
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0x16b14c92bc1926d64a5ded68528a5135e4c00d23',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: weth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: alcx,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xc1d4d6608d346a3acbf1614881a8c11564143970',
+                chain: GqlChainValues.Base,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: wsteth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: teth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0x14884cd9ac81c018e6c5156f8785bd57beeab2c5',
+                chain: GqlChainValues.Monad,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: ausd,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: monUsdc,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    let now = 1_700_000_000_000
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      // Warm healthy cache with all 3 chains
+      const initial = await getPoolMigrations({ getClient, enableCacheInTests: true })
+      expect(initial.map(m => m.old.id)).toEqual([mainnetPool, basePool, monadPool])
+
+      // 5m later: Mainnet RPC fails completely, Base updates, Monad route is removed from migration.json
+      now += 301_000
+      mainnetHealthy = false
+      baseSymbol = 'BASE-UPDATED'
+      includeMonadRoute = false
+
+      // Trigger SWR background refresh
+      await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+      // Merged cache preserves Mainnet from previous good cache, updates Base, and drops removed Monad
+      await waitFor(async () => {
+        const merged = await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+        expect(merged.map(m => `${m.old.id}:${m.old.symbol}`)).toEqual([
+          `${mainnetPool}:MAINNET-INITIAL`,
+          `${basePool}:BASE-UPDATED`,
+        ])
+      })
+
+      // Because the refresh was partial, it retries after 1m and picks up Mainnet's recovered state
+      now += 61_000
+      mainnetHealthy = true
+      mainnetSymbol = 'MAINNET-RECOVERED'
+
+      await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+      await waitFor(async () => {
+        const recovered = await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+        expect(recovered.map(m => `${m.old.id}:${m.old.symbol}`)).toEqual([
+          `${mainnetPool}:MAINNET-RECOVERED`,
+          `${basePool}:BASE-UPDATED`,
+        ])
+      })
+    } finally {
+      nowSpy.mockRestore()
+      errorSpy.mockRestore()
+      resetPoolMigrationsCacheForTests()
+    }
   })
 })
 
@@ -1083,6 +2127,7 @@ describe('useBalV3MigratablePositions', () => {
       migration: MAINNET_RETH_WAETHWETH,
       walletBptBalance: 2_000_000_000_000_000_000n,
       stakedBptBalance: 0n,
+      gaugeBalances: [],
       totalBptBalance: 2_000_000_000_000_000_000n,
       estimatedUsdValue: 6300,
     })
@@ -1119,6 +2164,12 @@ describe('useBalV3MigratablePositions', () => {
       migration: MAINNET_RETH_WAETHWETH,
       walletBptBalance: 0n,
       stakedBptBalance: 5_000_000_000_000_000_000n,
+      gaugeBalances: [
+        {
+          gaugeAddress: MAINNET_RETH_WAETHWETH.old.gaugeAddress!,
+          balance: 5_000_000_000_000_000_000n,
+        },
+      ],
       totalBptBalance: 5_000_000_000_000_000_000n,
       estimatedUsdValue: 12600,
     })
@@ -1433,6 +2484,251 @@ describe('useBalV3MigratablePositions', () => {
       totalBptBalance: 1_000_000_000_000_000_000n,
       estimatedUsdValue: 0,
     })
+  })
+
+  it('detects V2 ComposableStable multi-gauge positions and values USD via getActualSupply and BPT-slot filtering', () => {
+    const v2ComposableVaultAssets = [
+      '0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f',
+      '0x8353157092ed8be69a9df8f95af097bbf33cb2af',
+      '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+      '0xdac17f958d2ee523a2206206994597c13d831ec7',
+    ] as const
+
+    const v2Composable: PoolMigration = {
+      old: {
+        protocol: 2,
+        chainId: 1,
+        id: '0x8353157092ed8be69a9df8f95af097bbf33cb2af',
+        poolId: '0x8353157092ed8be69a9df8f95af097bbf33cb2af0000000000000000000005d9',
+        name: 'Balancer GHO/USDT/USDC',
+        symbol: 'GHO/USDT/USDC',
+        type: 'COMPOSABLE_STABLE',
+        v2PoolKind: 'composableStable',
+        bptIndex: 1,
+        vaultAssets: [...v2ComposableVaultAssets],
+        gaugeAddress: '0xf720e9133a5e8f81450226755469a473a134f212',
+        gaugeAddresses: [
+          '0xf720e9133a5e8f81450226755469a473a134f212',
+          '0x1111111111111111111111111111111111111111',
+        ],
+        isPaused: false,
+        isInRecoveryMode: true,
+        tokens: [
+          {
+            index: 0,
+            address: '0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f',
+            symbol: 'GHO',
+            decimals: 18,
+          },
+          {
+            index: 2,
+            address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+            symbol: 'USDC',
+            decimals: 6,
+          },
+          {
+            index: 3,
+            address: '0xdac17f958d2ee523a2206206994597c13d831ec7',
+            symbol: 'USDT',
+            decimals: 6,
+          },
+        ],
+      },
+      new: {
+        protocol: 3,
+        chainId: 1,
+        id: '0x86e0c250e5163a727a2785850c5884f48204136c',
+      },
+    }
+
+    // Calls: wallet, gauge1, gauge2, totalSupply, getActualSupply, VaultV2.getPoolTokens
+    useReadContractsMock.mockReturnValue({
+      data: [
+        { status: 'success', result: 100_000_000_000_000_000_000n },
+        { status: 'success', result: 200_000_000_000_000_000_000n },
+        { status: 'success', result: 200_000_000_000_000_000_000n },
+        // Preminted totalSupply is huge, getActualSupply returns circulating 1000 BPT
+        { status: 'success', result: 1_000_000_000_000_000_000_000_000_000n },
+        { status: 'success', result: 1_000_000_000_000_000_000_000n },
+        {
+          status: 'success',
+          result: [
+            v2ComposableVaultAssets,
+            [
+              400_000_000_000_000_000_000n, // 400 GHO
+              999_999_000_000_000_000_000_000_000n, // Vault BPT slot (must be skipped)
+              300_000_000n, // 300 USDC
+              300_000_000n, // 300 USDT
+            ],
+            12345n,
+          ],
+        },
+      ],
+      isLoading: false,
+      refetch: refetchMock,
+    })
+
+    const { result } = testHook(() => useBalV3MigratablePositions([v2Composable]))
+
+    const callArg = useReadContractsMock.mock.calls[0]?.[0]
+    expect(callArg.contracts).toHaveLength(6)
+    expect(callArg.contracts[4].functionName).toBe('getActualSupply')
+    expect(callArg.contracts[5].address).toBe(BALANCER_V2_CONTRACTS[1].vault)
+
+    expect(result.current.migratablePositions).toHaveLength(1)
+
+    expect(result.current.migratablePositions[0]).toMatchObject({
+      walletBptBalance: 100_000_000_000_000_000_000n,
+      stakedBptBalance: 400_000_000_000_000_000_000n,
+      totalBptBalance: 500_000_000_000_000_000_000n,
+      gaugeBalances: [
+        {
+          gaugeAddress: '0xf720e9133a5e8f81450226755469a473a134f212',
+          balance: 200_000_000_000_000_000_000n,
+        },
+        {
+          gaugeAddress: '0x1111111111111111111111111111111111111111',
+          balance: 200_000_000_000_000_000_000n,
+        },
+      ],
+      // User holds 500/1000 = 50% of (400 GHO + 300 USDC + 300 USDT) = $500
+      estimatedUsdValue: 500,
+    })
+  })
+
+  it('detects Aave stkABPTv2 stake when cooldownSeconds === 0 and excludes locked stake when cooldown > 0 outside window', () => {
+    const v2AaveVaultAssets = [
+      '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9',
+      '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+    ] as const
+
+    const v2AavePool: PoolMigration = {
+      old: {
+        protocol: 2,
+        chainId: 1,
+        id: '0x3de27efa2f1aa663ae5d458857e731c129069f29',
+        poolId: '0x3de27efa2f1aa663ae5d458857e731c129069f29000200000000000000000588',
+        name: 'Balancer 20wstETH-80AAVE',
+        symbol: '20wstETH-80AAVE',
+        type: 'WEIGHTED',
+        v2PoolKind: 'standard',
+        vaultAssets: [...v2AaveVaultAssets],
+        aaveStakeToken: '0x9eda81c21c273a82be9bbc19b6a6182212068101',
+        isPaused: false,
+        isInRecoveryMode: true,
+        tokens: [
+          {
+            index: 0,
+            address: '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9',
+            symbol: 'AAVE',
+            decimals: 18,
+          },
+          {
+            index: 1,
+            address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+            symbol: 'WETH',
+            decimals: 18,
+          },
+        ],
+      },
+      new: {
+        protocol: 3,
+        chainId: 1,
+        id: '0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
+      },
+    }
+
+    // Calls: wallet, aave(balanceOf, getCooldownSeconds, UNSTAKE_WINDOW, inPostSlashingPeriod, stakersCooldowns, previewRedeem), totalSupply, getPoolTokens
+    useReadContractsMock.mockReturnValue({
+      data: [
+        { status: 'success', result: 1_000_000_000_000_000_000n },
+        { status: 'success', result: 4_000_000_000_000_000_000n }, // stkABPTv2 shares
+        { status: 'success', result: 0n }, // getCooldownSeconds() === 0
+        { status: 'success', result: 172_800n }, // UNSTAKE_WINDOW
+        { status: 'success', result: false }, // inPostSlashingPeriod
+        { status: 'success', result: [0n, 0n] }, // stakersCooldowns
+        { status: 'success', result: 1_000_000_000_000_000_000n }, // previewRedeem(1e18) = 1:1
+        { status: 'success', result: 10_000_000_000_000_000_000n },
+        {
+          status: 'success',
+          result: [
+            v2AaveVaultAssets,
+            [0n, 2_000_000_000_000_000_000n], // 2 WETH = $6000 total
+            1n,
+          ],
+        },
+      ],
+      isLoading: false,
+      refetch: refetchMock,
+    })
+
+    const { result } = testHook(() => useBalV3MigratablePositions([v2AavePool]))
+
+    expect(result.current.migratablePositions).toHaveLength(1)
+
+    expect(result.current.migratablePositions[0]).toMatchObject({
+      walletBptBalance: 1_000_000_000_000_000_000n,
+      stakedBptBalance: 4_000_000_000_000_000_000n,
+      totalBptBalance: 5_000_000_000_000_000_000n,
+      estimatedUsdValue: 3000,
+      aaveStake: {
+        stakeTokenAddress: '0x9eda81c21c273a82be9bbc19b6a6182212068101',
+        sharesBalance: 4_000_000_000_000_000_000n,
+        bptBalance: 4_000_000_000_000_000_000n,
+        cooldownSeconds: 0n,
+        canRedeemImmediately: true,
+      },
+    })
+
+    // Non-zero cooldown with no active unstake window cannot be redeemed immediately
+    expect(
+      canRedeemAaveStakeWithoutWaiting(
+        {
+          sharesBalance: 4_000_000_000_000_000_000n,
+          cooldownSeconds: 1_728_000n,
+          unstakeWindow: 172_800n,
+          cooldownTimestamp: 0n,
+          cooldownAmount: 0n,
+          inPostSlashingPeriod: false,
+        },
+        1_700_000_000n
+      )
+    ).toBe(false)
+
+    // Active cooldown window IS immediately redeemable even with non-zero cooldownSeconds
+    expect(
+      isAaveCooldownWindowActive(
+        {
+          sharesBalance: 4_000_000_000_000_000_000n,
+          cooldownSeconds: 1_728_000n,
+          unstakeWindow: 172_800n,
+          cooldownTimestamp: 1_698_000_000n,
+          cooldownAmount: 4_000_000_000_000_000_000n,
+          inPostSlashingPeriod: false,
+        },
+        1_699_728_100n
+      )
+    ).toBe(true)
+
+    // Locked stake with zero wallet balance should not surface as an immediately migratable position
+    useReadContractsMock.mockReturnValue({
+      data: [
+        { status: 'success', result: 0n },
+        { status: 'success', result: 4_000_000_000_000_000_000n },
+        { status: 'success', result: 1_728_000n }, // 20-day cooldown
+        { status: 'success', result: 172_800n },
+        { status: 'success', result: false },
+        { status: 'success', result: [0n, 0n] },
+        { status: 'success', result: 1_000_000_000_000_000_000n },
+        { status: 'success', result: 10_000_000_000_000_000_000n },
+        { status: 'success', result: [v2AaveVaultAssets, [0n, 2n], 1n] },
+      ],
+      isLoading: false,
+      refetch: refetchMock,
+    })
+
+    const { result: lockedResult } = testHook(() => useBalV3MigratablePositions([v2AavePool]))
+    expect(lockedResult.current.migratablePositions).toEqual([])
   })
 })
 

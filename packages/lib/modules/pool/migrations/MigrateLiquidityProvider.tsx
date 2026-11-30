@@ -48,16 +48,25 @@ import { areEmptyAmounts, LiquidityActionHelpers } from '../actions/LiquidityAct
 import { isBoosted, isV3Pool } from '../pool.helpers'
 import { Pool } from '../pool.types'
 import { usePool } from '../PoolProvider'
-import { PoolMigration, SourceBalV3PoolInfo } from './getPoolMigrations'
+import {
+  getSourcePoolGaugeAddresses,
+  isBalV2SourcePool,
+  isBalV3SourcePool,
+  PoolMigration,
+  SourceMigrationPoolInfo,
+} from './getPoolMigrations'
 import {
   calculateMigrationBreakdown,
   LEFTOVER_ACKNOWLEDGEMENT_RATIO,
   LEFTOVER_ACKNOWLEDGEMENT_TOLERANCE,
 } from './migrationBreakdown'
 import { usePoolMigrations } from './PoolMigrationsProvider'
+import { useBalV2RemoveStep } from './steps/useBalV2RemoveStep'
 import { useBalV3BptAuthStep } from './steps/useBalV3BptAuthStep'
 import { useBalV3RemoveStep } from './steps/useBalV3RemoveStep'
+import { useSimulateBalV2ExitQuery } from './steps/useSimulateBalV2ExitQuery'
 import { useSimulateBalV3ExitQuery } from './steps/useSimulateBalV3ExitQuery'
+import { useUnstakeAaveStakeTokenSteps } from './steps/useUnstakeAaveStakeTokenSteps'
 import { useUnstakeBalV3GaugeStep } from './steps/useUnstakeBalV3GaugeStep'
 
 export type UseMigrateLiquidityResponse = ReturnType<typeof useMigrateLiquidityLogic>
@@ -96,13 +105,18 @@ export type DerivedTargetMigrationAmounts = {
 
 function buildLatchedBalances(
   scopeKey: string,
-  oldPool: SourceBalV3PoolInfo,
+  oldPool: SourceMigrationPoolInfo,
   walletBptBalance: bigint,
   stakedBptBalance: bigint,
   totalBptBalance: bigint
 ): LatchedBalances {
   const hasPositiveBalance = totalBptBalance > 0n
-  const hasStaked = Boolean(oldPool.gaugeAddress) && stakedBptBalance > 0n
+
+  const hasConfiguredStaking =
+    getSourcePoolGaugeAddresses(oldPool).length > 0 ||
+    (isBalV2SourcePool(oldPool) && Boolean(oldPool.aaveStakeToken))
+
+  const hasStaked = hasConfiguredStaking && stakedBptBalance > 0n
 
   return {
     scopeKey,
@@ -212,7 +226,7 @@ function getMigrationTokenUsdValue({
 }: {
   tokenAddress: Address
   humanAmount: string
-  oldPool: SourceBalV3PoolInfo
+  oldPool: SourceMigrationPoolInfo
   newPool: Pool
   chain: GqlChain
   usdValueForTokenAddress: ReturnType<typeof useTokens>['usdValueForTokenAddress']
@@ -247,7 +261,7 @@ export function calculateMigrationUsdValue({
   usdValueForTokenAddress,
 }: {
   amounts: HumanTokenAmount[]
-  oldPool: SourceBalV3PoolInfo
+  oldPool: SourceMigrationPoolInfo
   newPool: Pool
   chain: GqlChain
   usdValueForTokenAddress: ReturnType<typeof useTokens>['usdValueForTokenAddress']
@@ -275,7 +289,7 @@ export function evaluateDepositableExitValue({
 }: {
   exitTokens: ExitTokenWithRaw[]
   migratedAmounts: HumanTokenAmountWithSymbol[]
-  oldPool: SourceBalV3PoolInfo
+  oldPool: SourceMigrationPoolInfo
   newPool: Pool
   usdValueForTokenAddress: ReturnType<typeof useTokens>['usdValueForTokenAddress']
 }): DepositableExitValueCheck {
@@ -759,12 +773,24 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
   const isLatchedRemoveComplete = latchedRemoveCompleteScope === scopeKey
   const hasPosition = effectiveLatchedBalances.initialTotalBptBalance > 0n
 
-  const exitSimulation = useSimulateBalV3ExitQuery({
-    oldPool,
+  const v3Pool = isBalV3SourcePool(oldPool) ? oldPool : undefined
+  const v2Pool = isBalV2SourcePool(oldPool) ? oldPool : undefined
+
+  const v3ExitSimulation = useSimulateBalV3ExitQuery({
+    oldPool: v3Pool,
     exactBptAmountIn: effectiveLatchedBalances.initialTotalBptBalance,
     slippage,
-    enabled: hasPosition,
+    enabled: hasPosition && Boolean(v3Pool),
   })
+
+  const v2ExitSimulation = useSimulateBalV2ExitQuery({
+    oldPool: v2Pool,
+    exactBptAmountIn: effectiveLatchedBalances.initialTotalBptBalance,
+    slippage,
+    enabled: hasPosition && Boolean(v2Pool),
+  })
+
+  const exitSimulation = v2Pool ? v2ExitSimulation : v3ExitSimulation
 
   useEffect(() => {
     if (!wantsProportional) {
@@ -910,7 +936,7 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
     if (exitSimulation.error || isCheckingDepositReadiness || !hasSimulatedExit) return undefined
 
     if (!hasSimulatedDepositableAmounts) {
-      return 'This migration cannot deposit into the target pool because the exited Balancer V3 tokens do not cover all required target pool tokens or the target pool has no liquidity.'
+      return `This migration cannot deposit into the target pool because the exited Balancer V${oldPool.protocol} tokens do not cover all required target pool tokens or the target pool has no liquidity.`
     }
 
     if (isMinimumDepositMet === false) {
@@ -945,6 +971,7 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
     addSimulationQuery?.data,
     simulatedDepositableCheck.isMostValueDepositable,
     simulatedDepositableCheck.depositableRatio,
+    oldPool.protocol,
   ])
 
   // The leftover share the user agreed to, kept so that a quote leaving clearly more behind asks again
@@ -982,50 +1009,83 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
   const canEnableExitSteps =
     isLatchedRemoveComplete || (isPreExitDepositVerified && !exitDisabledReason)
 
+  const currentGaugeBptBalance = useMemo(() => {
+    if (livePosition?.gaugeBalances) {
+      return livePosition.gaugeBalances.reduce((sum, entry) => sum + entry.balance, 0n)
+    }
+
+    if (livePosition?.aaveStake) {
+      return 0n
+    }
+
+    return currentStakedBptBalance
+  }, [livePosition?.gaugeBalances, livePosition?.aaveStake, currentStakedBptBalance])
+
   const unstakeGauge = useUnstakeBalV3GaugeStep({
     oldPool,
-    currentStakedBalance: currentStakedBptBalance,
+    currentStakedBalance: currentGaugeBptBalance,
+    currentGaugeBalances: livePosition?.gaugeBalances,
     refetchBalances: refetchPositions,
     enabled: hasPosition && canEnableExitSteps,
   })
 
-  const isUnstakeComplete =
-    !effectiveLatchedBalances.hadStakedBalance || unstakeGauge.step.isComplete()
+  const unstakeAave = useUnstakeAaveStakeTokenSteps({
+    oldPool: v2Pool,
+    aaveStake: livePosition?.aaveStake,
+    refetchBalances: refetchPositions,
+    enabled: hasPosition && canEnableExitSteps,
+  })
+
+  const isUnstakeComplete = unstakeGauge.isComplete && unstakeAave.isComplete
 
   const balV3Auth = useBalV3BptAuthStep({
-    oldPool,
-    spender: exitSimulation.targetRouter,
+    oldPool: v3Pool,
+    spender: v3ExitSimulation.targetRouter,
     exactBptAmountIn: effectiveLatchedBalances.initialTotalBptBalance,
     isRemoveComplete: isLatchedRemoveComplete,
-    enabled: hasPosition && isUnstakeComplete && canEnableExitSteps,
+    enabled: hasPosition && Boolean(v3Pool) && isUnstakeComplete && canEnableExitSteps,
   })
 
   const isBalV3AuthComplete =
-    !balV3Auth.isLoading && balV3Auth.steps.every(step => step.isComplete())
+    !v3Pool || (!balV3Auth.isLoading && balV3Auth.steps.every(step => step.isComplete()))
 
   const balV3Remove = useBalV3RemoveStep({
-    oldPool,
-    exitMode: exitSimulation.exitMode,
-    targetRouter: exitSimulation.targetRouter,
-    unwrapWrapped: exitSimulation.unwrapWrapped,
-    outputTokens: exitSimulation.outputTokens,
+    oldPool: v3Pool,
+    exitMode: v3ExitSimulation.exitMode,
+    targetRouter: v3ExitSimulation.targetRouter,
+    unwrapWrapped: v3ExitSimulation.unwrapWrapped,
+    outputTokens: v3ExitSimulation.outputTokens,
     exactBptAmountIn: effectiveLatchedBalances.initialTotalBptBalance,
-    minAmountsOut: exitSimulation.minAmountsOut,
+    minAmountsOut: v3ExitSimulation.minAmountsOut,
     bptPermit: balV3Auth.bptPermit,
     isAuthComplete: isUnstakeComplete && isBalV3AuthComplete,
     refetchBalances: refetchPositions,
-    enabled: hasPosition && canEnableExitSteps,
+    enabled: hasPosition && Boolean(v3Pool) && canEnableExitSteps,
   })
 
+  const balV2Remove = useBalV2RemoveStep({
+    oldPool: v2Pool,
+    vaultAssets: v2ExitSimulation.vaultAssets,
+    vaultMinAmountsOut: v2ExitSimulation.vaultMinAmountsOut,
+    userData: v2ExitSimulation.userData,
+    outputTokens: v2ExitSimulation.outputTokens,
+    exactBptAmountIn: effectiveLatchedBalances.initialTotalBptBalance,
+    isReadyToExit: isUnstakeComplete,
+    refetchBalances: refetchPositions,
+    enabled: hasPosition && Boolean(v2Pool) && canEnableExitSteps,
+  })
+
+  const activeRemove = v2Pool ? balV2Remove : balV3Remove
+
   useEffect(() => {
-    if (balV3Remove.isComplete && latchedRemoveCompleteScope !== scopeKey) {
+    if (activeRemove.isComplete && latchedRemoveCompleteScope !== scopeKey) {
       setLatchedRemoveCompleteScope(scopeKey)
     }
-  }, [balV3Remove.isComplete, latchedRemoveCompleteScope, scopeKey])
+  }, [activeRemove.isComplete, latchedRemoveCompleteScope, scopeKey])
 
   const activeExitTokens = useMemo<ExitTokenWithRaw[]>(() => {
-    if (balV3Remove.isComplete && balV3Remove.receivedTokens.length > 0) {
-      return balV3Remove.receivedTokens.map(token => ({
+    if (activeRemove.isComplete && activeRemove.receivedTokens.length > 0) {
+      return activeRemove.receivedTokens.map(token => ({
         tokenAddress: token.tokenAddress,
         humanAmount: token.humanAmount,
         symbol: token.symbol,
@@ -1035,7 +1095,7 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
     }
 
     return simulatedExitTokens
-  }, [balV3Remove.isComplete, balV3Remove.receivedTokens, simulatedExitTokens])
+  }, [activeRemove.isComplete, activeRemove.receivedTokens, simulatedExitTokens])
 
   const amounts = useMemo<HumanTokenAmountWithSymbol[]>(
     () => activeExitTokens.map(({ rawAmount: _rawAmount, ...humanAmount }) => humanAmount),
@@ -1044,7 +1104,7 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
 
   const postExitDerived = useMemo(
     () =>
-      balV3Remove.isComplete && balV3Remove.receivedTokens.length > 0
+      activeRemove.isComplete && activeRemove.receivedTokens.length > 0
         ? deriveTargetMigrationAmounts({
             newPool,
             exitTokens: activeExitTokens,
@@ -1053,8 +1113,8 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
           })
         : simulatedDerived,
     [
-      balV3Remove.isComplete,
-      balV3Remove.receivedTokens.length,
+      activeRemove.isComplete,
+      activeRemove.receivedTokens.length,
       newPool,
       activeExitTokens,
       wrapUnderlying,
@@ -1074,7 +1134,7 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
   // Simulated until the exit is confirmed, then based on what the exit actually paid out
   const breakdown = useMemo(
     () =>
-      balV3Remove.isComplete && balV3Remove.receivedTokens.length > 0
+      activeRemove.isComplete && activeRemove.receivedTokens.length > 0
         ? calculateMigrationBreakdown({
             removed: amounts,
             deposited:
@@ -1083,8 +1143,8 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
           })
         : simulatedBreakdown,
     [
-      balV3Remove.isComplete,
-      balV3Remove.receivedTokens.length,
+      activeRemove.isComplete,
+      activeRemove.receivedTokens.length,
       amounts,
       addSimulationQuery?.data,
       migratedAmounts,
@@ -1148,9 +1208,10 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
     }
 
     const exitSteps = [
-      ...(effectiveLatchedBalances.hadStakedBalance ? [unstakeGauge.step] : []),
-      ...balV3Auth.steps,
-      balV3Remove.step,
+      ...unstakeGauge.steps,
+      ...unstakeAave.steps,
+      ...(v3Pool ? balV3Auth.steps : []),
+      activeRemove.step,
     ].map(gateExitStep)
 
     return [...exitSteps, ...addLiquiditySteps.steps]
@@ -1159,17 +1220,18 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
     canEnableExitSteps,
     exitDisabledReason,
     isCheckingDepositReadiness,
-    effectiveLatchedBalances.hadStakedBalance,
-    unstakeGauge.step,
+    unstakeGauge.steps,
+    unstakeAave.steps,
+    v3Pool,
     balV3Auth.steps,
-    balV3Remove.step,
+    activeRemove.step,
     addLiquiditySteps.steps,
   ])
 
   const isLoadingSteps =
     isPositionsLoading ||
     exitSimulation.isLoading ||
-    balV3Auth.isLoading ||
+    (Boolean(v3Pool) && balV3Auth.isLoading) ||
     addLiquiditySteps.isLoading
 
   const migrationSteps = useTransactionSteps(composedSteps, isLoadingSteps)
@@ -1177,7 +1239,7 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
   const hasQuoteContext = Boolean(
     effectiveLatchedBalances.initialTotalBptBalance > 0n &&
     (exitSimulation.rawAmountsOut.length > 0 ||
-      balV3Remove.isComplete ||
+      activeRemove.isComplete ||
       addLiquidityHasQuoteContext)
   )
 
@@ -1197,6 +1259,8 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
     setIsLeftoverAcknowledged,
     hasQuoteContext,
     hadStakedBalance: effectiveLatchedBalances.hadStakedBalance,
+    hadGaugeBalance: unstakeGauge.hadStakedBalance,
+    hadAaveStake: unstakeAave.hadAaveStake,
     initialStakedBptBalance: effectiveLatchedBalances.initialStakedBptBalance,
     initialWalletBptBalance: effectiveLatchedBalances.initialWalletBptBalance,
     initialTotalBptBalance: effectiveLatchedBalances.initialTotalBptBalance,
@@ -1206,8 +1270,8 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
     depositBlockingReason,
     isCheckingDepositReadiness,
     isPreExitDepositVerified,
-    isBalV3RemoveComplete: balV3Remove.isComplete || isLatchedRemoveComplete,
-    balV3RemoveTxHash: balV3Remove.txHash,
+    isBalV3RemoveComplete: activeRemove.isComplete || isLatchedRemoveComplete,
+    balV3RemoveTxHash: activeRemove.txHash,
   }
 }
 

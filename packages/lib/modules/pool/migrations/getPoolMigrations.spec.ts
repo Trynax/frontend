@@ -30,13 +30,127 @@ function invalidMigration(mutate: (entry: MutableEntry) => void): unknown {
   return entry
 }
 
+function validV2StandardMigration(): PoolMigration {
+  return {
+    old: {
+      protocol: 2,
+      chainId: 1,
+      id: '0x3de27efa2f1aa663ae5d458857e731c129069f29',
+      poolId: '0x3de27efa2f1aa663ae5d458857e731c129069f29000200000000000000000588',
+      name: 'Balancer 20wstETH-80AAVE',
+      symbol: '20wstETH-80AAVE',
+      type: 'WEIGHTED',
+      v2PoolKind: 'standard',
+      vaultAssets: [
+        '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9',
+        '0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0',
+      ],
+      aaveStakeToken: '0x9eda81c21c273a82be9bbc19b6a6182212068101',
+      isPaused: false,
+      isInRecoveryMode: true,
+      tokens: [
+        {
+          index: 0,
+          address: '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9',
+          symbol: 'AAVE',
+          decimals: 18,
+          isErc4626: false,
+          unwrapOnExit: false,
+        },
+        {
+          index: 1,
+          address: '0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0',
+          symbol: 'wstETH',
+          decimals: 18,
+          isErc4626: false,
+          unwrapOnExit: false,
+        },
+      ],
+    },
+    new: {
+      protocol: 3,
+      chainId: 1,
+      id: '0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
+    },
+  }
+}
+
+function validV2ComposableStableMigration(): PoolMigration {
+  return {
+    old: {
+      protocol: 2,
+      chainId: 1,
+      id: '0x8353157092ed8be69a9df8f95af097bbf33cb2af',
+      poolId: '0x8353157092ed8be69a9df8f95af097bbf33cb2af0000000000000000000005d9',
+      name: 'Balancer GHO/USDT/USDC',
+      symbol: 'GHO/USDT/USDC',
+      type: 'COMPOSABLE_STABLE',
+      v2PoolKind: 'composableStable',
+      bptIndex: 1,
+      vaultAssets: [
+        '0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f',
+        '0x8353157092ed8be69a9df8f95af097bbf33cb2af',
+        '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+        '0xdac17f958d2ee523a2206206994597c13d831ec7',
+      ],
+      gaugeAddress: '0xf720e9133a5e8f81450226755469a473a134f212',
+      gaugeAddresses: ['0xf720e9133a5e8f81450226755469a473a134f212'],
+      isPaused: false,
+      isInRecoveryMode: true,
+      tokens: [
+        {
+          index: 0,
+          address: '0x40d16fc0246ad3160ccc09b8d0d3a2cd28ae6c2f',
+          symbol: 'GHO',
+          decimals: 18,
+          isErc4626: false,
+          unwrapOnExit: false,
+        },
+        {
+          index: 2,
+          address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+          symbol: 'USDC',
+          decimals: 6,
+          isErc4626: false,
+          unwrapOnExit: false,
+        },
+        {
+          index: 3,
+          address: '0xdac17f958d2ee523a2206206994597c13d831ec7',
+          symbol: 'USDT',
+          decimals: 6,
+          isErc4626: false,
+          unwrapOnExit: false,
+        },
+      ],
+    },
+    new: {
+      protocol: 3,
+      chainId: 1,
+      id: '0x86e0c250e5163a727a2785850c5884f48204136c',
+    },
+  }
+}
+
+function invalidV2Migration(
+  base: () => PoolMigration,
+  mutate: (entry: MutableEntry) => void
+): unknown {
+  const entry = base() as unknown as MutableEntry
+  mutate(entry)
+  return entry
+}
+
 describe('isValidExpandedPoolMigration', () => {
-  it('accepts every built-in fallback route', () => {
+  it('accepts every built-in fallback route and valid expanded V2 routes', () => {
     expect(BALV3_MIGRATION_FALLBACKS.length).toBeGreaterThan(0)
 
     for (const migration of BALV3_MIGRATION_FALLBACKS) {
       expect(isValidExpandedPoolMigration(migration)).toBe(true)
     }
+
+    expect(isValidExpandedPoolMigration(validV2StandardMigration())).toBe(true)
+    expect(isValidExpandedPoolMigration(validV2ComposableStableMigration())).toBe(true)
   })
 
   it.each<[string, unknown]>([
@@ -68,7 +182,33 @@ describe('isValidExpandedPoolMigration', () => {
     ['a missing source symbol', invalidMigration(entry => (entry.old.symbol = ''))],
     ['a malformed gauge address', invalidMigration(entry => (entry.old.gaugeAddress = '0xabc'))],
     ['a non-boolean paused flag', invalidMigration(entry => (entry.old.isPaused = 'true'))],
-    ['a source pool that is not Balancer V3', invalidMigration(entry => (entry.old.protocol = 2))],
+    [
+      'a V2 source pool missing V2 vault metadata',
+      invalidMigration(entry => (entry.old.protocol = 2)),
+    ],
+    [
+      'a V2 source pool missing poolId',
+      invalidV2Migration(validV2StandardMigration, entry => delete entry.old.poolId),
+    ],
+    [
+      'a V2 composableStable pool missing bptIndex',
+      invalidV2Migration(validV2ComposableStableMigration, entry => delete entry.old.bptIndex),
+    ],
+    [
+      'a V2 standard pool with bptIndex set',
+      invalidV2Migration(validV2StandardMigration, entry => (entry.old.bptIndex = 0)),
+    ],
+    [
+      'a V2 source pool on an unsupported chain (Monad)',
+      invalidV2Migration(validV2StandardMigration, entry => {
+        entry.old.chainId = 143
+        entry.new.chainId = 143
+      }),
+    ],
+    [
+      'a V2 source pool with a malformed aaveStakeToken',
+      invalidV2Migration(validV2StandardMigration, entry => (entry.old.aaveStakeToken = '0x123')),
+    ],
     [
       'a source chain without Balancer V3 routers configured',
       invalidMigration(entry => {
@@ -90,6 +230,48 @@ describe('parseCompactMigrationItem', () => {
       parseCompactMigrationItem({
         old: 'ethereum/v3/0x9ed5175aecb6653c1bdaa19793c16fd74fbeeb37',
         new: 'base/v3/0xc1d4d6608d346a3acbf1614881a8c11564143970',
+      })
+    ).toBeUndefined()
+  })
+
+  it('accepts V2 source pairs with optional gauges and aaveStakeToken and rejects unsupported V2 chains or targets', () => {
+    expect(
+      parseCompactMigrationItem({
+        old: 'ethereum/v2/0x3de27efa2f1aa663ae5d458857e731c129069f29',
+        new: 'ethereum/v3/0x9F1e29bb3148a3474A57A2900f155a9bb426fF0a',
+        gauges: ['0x4e3c048beea718d5bc877d9055b93b01c83631c3'],
+        aaveStakeToken: '0x9eDA81C21C273a82BE9Bbc19B6A6182212068101',
+      })
+    ).toEqual({
+      old: {
+        protocol: 2,
+        gqlChain: 'MAINNET',
+        chainId: 1,
+        id: '0x3de27efa2f1aa663ae5d458857e731c129069f29',
+      },
+      new: {
+        protocol: 3,
+        gqlChain: 'MAINNET',
+        chainId: 1,
+        id: '0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
+      },
+      gauges: ['0x4e3c048beea718d5bc877d9055b93b01c83631c3'],
+      aaveStakeToken: '0x9eda81c21c273a82be9bbc19b6a6182212068101',
+    })
+
+    // Monad does not have Balancer V2
+    expect(
+      parseCompactMigrationItem({
+        old: 'monad/v2/0x3de27efa2f1aa663ae5d458857e731c129069f29',
+        new: 'monad/v3/0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
+      })
+    ).toBeUndefined()
+
+    // Target pool must always be Frontier V3
+    expect(
+      parseCompactMigrationItem({
+        old: 'ethereum/v2/0x3de27efa2f1aa663ae5d458857e731c129069f29',
+        new: 'ethereum/v2/0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
       })
     ).toBeUndefined()
   })

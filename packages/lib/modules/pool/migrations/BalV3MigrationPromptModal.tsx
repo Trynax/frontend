@@ -27,6 +27,7 @@ import { BalBadge } from '@repo/lib/shared/components/badges/BalBadge'
 import { NetworkIcon } from '@repo/lib/shared/components/icons/NetworkIcon'
 import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
 import { GetPoolsDocument, GetPoolsQuery } from '@repo/lib/shared/services/api/generated/graphql'
+import { getBlockExplorerAddressUrl } from '@repo/lib/shared/utils/blockExplorer'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { fNum } from '@repo/lib/shared/utils/numbers'
 import { uniq } from 'lodash'
@@ -58,8 +59,13 @@ function getBalV3PromptSessionKey(userAddress: string): string {
 
 export function getBalV3SourcePoolUrl(migration: PoolMigration): string {
   const gqlChain = getGqlChain(migration.old.chainId as SupportedChainId)
-  const chainSlug = chainToSlugMap[gqlChain] ?? 'ethereum'
-  return `https://balancer.fi/pools/${chainSlug}/${BaseVariant.v3}/${migration.old.id}`
+  return getBlockExplorerAddressUrl(migration.old.id, gqlChain)
+}
+
+export function isRecoveryExitMigration(migration: PoolMigration): boolean {
+  return migration.old.protocol === 2
+    ? Boolean(migration.old.isInRecoveryMode)
+    : Boolean(migration.old.isPaused)
 }
 
 export function getBalV3TargetPoolPath(migration: PoolMigration): string {
@@ -299,13 +305,13 @@ export function BalV3MigrationPromptModal() {
     <Modal isCentered isOpen={isOpen} onClose={handleClose} preserveScrollBarGap size="xl">
       <ModalOverlay />
       <ModalContent maxW="600px">
-        <ModalHeader>{`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`}</ModalHeader>
+        <ModalHeader>{`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`}</ModalHeader>
         <ModalCloseButton />
 
         <ModalBody>
           <VStack align="start" spacing="md" w="full">
             <Text color="font.secondary" fontSize="sm">
-              {`We detected Balancer V3 liquidity in your wallet. Migrate your position to ${PROJECT_CONFIG.projectName} in one guided flow.`}
+              {`We detected Balancer liquidity in your wallet. Migrate your position to ${PROJECT_CONFIG.projectName} in one guided flow.`}
             </Text>
 
             <VStack maxH="360px" overflowY="auto" spacing="sm" w="full">
@@ -320,7 +326,7 @@ export function BalV3MigrationPromptModal() {
 
                 return (
                   <Card
-                    key={`${migration.old.chainId}:${migration.old.id}`}
+                    key={`${migration.old.protocol}:${migration.old.chainId}:${migration.old.id}`}
                     variant="modalSubSection"
                   >
                     <VStack align="start" spacing="sm" w="full">
@@ -335,7 +341,10 @@ export function BalV3MigrationPromptModal() {
                                 </Text>
                               </HStack>
                             </BalBadge>
-                            {migration.old.isPaused && (
+                            <Badge colorScheme="gray" fontSize="xs" rounded="full">
+                              {`V${migration.old.protocol}`}
+                            </Badge>
+                            {isRecoveryExitMigration(migration) && (
                               <Badge colorScheme="orange" fontSize="xs" rounded="full">
                                 Recovery exit
                               </Badge>
