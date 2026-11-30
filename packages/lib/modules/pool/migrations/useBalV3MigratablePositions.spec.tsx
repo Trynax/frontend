@@ -1658,6 +1658,377 @@ describe('getPoolMigrations', () => {
       warnSpy.mockRestore()
     }
   })
+
+  it('treats an all-failure multicall batch as partial (1m TTL, redacted error log) so failed chains recover before 5m', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const secretKey = 'drpc-batch-secret-554433'
+    vi.stubEnv('DRPC_API_KEY', secretKey)
+    vi.stubEnv('NEXT_PUBLIC_MIGRATIONS_FALLBACK', 'false')
+    resetPoolMigrationsCacheForTests()
+
+    const mainnetPool = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+    const basePool = '0x2be9d6899432e988a8b71eb80ee29a49521e2cba'
+    const weth = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'
+    const alcx = '0xdbdb4d16eda451d0503b854cf79d55697f90c8df'
+    const teth = '0xd09acb80c1e8f2291862c4978a008791c9167003'
+    const wsteth = '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452'
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+
+    const rpcFail = () => ({
+      status: 'failure' as const,
+      error: new Error(
+        `HTTP request failed. URL: https://lb.drpc.org/ogrpc?network=ethereum&dkey=${secretKey}`
+      ),
+    })
+
+    let mainnetHealthy = false
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        if (!mainnetHealthy) return rpcFail()
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === mainnetPool && functionName === 'name') return ok('80ALCX-20WETH')
+        if (address === mainnetPool && functionName === 'symbol') return ok('80ALCX-20WETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === mainnetPool) {
+          return ok([[weth, alcx], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === weth) return ok('WETH')
+        if (functionName === 'symbol' && address === alcx) return ok('ALCX')
+        if (functionName === 'decimals' && (address === weth || address === alcx)) return ok(18)
+        return rpcFail()
+      },
+      8453: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === basePool && functionName === 'name') return ok('tETH-wstETH')
+        if (address === basePool && functionName === 'symbol') return ok('tETH-wstETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === basePool) {
+          return ok([[wsteth, teth], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === wsteth) return ok('wstETH')
+        if (functionName === 'symbol' && address === teth) return ok('tETH')
+        if (functionName === 'decimals' && (address === wsteth || address === teth)) return ok(18)
+        return rpcFail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${mainnetPool}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+          {
+            old: `base/v3/${basePool}`,
+            new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0x16b14c92bc1926d64a5ded68528a5135e4c00d23',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: weth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: alcx,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xc1d4d6608d346a3acbf1614881a8c11564143970',
+                chain: GqlChainValues.Base,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: wsteth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: teth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    let now = 1_700_000_000_000
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      // Cold start: Mainnet multicall resolves with all `failure` entries (viem allowFailure behavior)
+      const initial = await getPoolMigrations({ getClient, enableCacheInTests: true })
+      expect(initial.map(m => m.old.id)).toEqual([basePool])
+
+      const loggedOutput = errorSpy.mock.calls.map(args => args.join(' ')).join('\n')
+      expect(loggedOutput).toContain('[REDACTED]')
+      expect(loggedOutput).not.toContain(secretKey)
+
+      // Advance 65s (past 1-minute partial TTL, well before 5-minute full TTL) and restore Mainnet
+      mainnetHealthy = true
+      now += 65_000
+
+      // SWR call triggers background refresh
+      await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+      await waitFor(async () => {
+        const refreshed = await getPoolMigrations({ getClient, enableCacheInTests: true })
+        expect(refreshed.map(m => m.old.id)).toEqual([mainnetPool, basePool])
+      })
+    } finally {
+      nowSpy.mockRestore()
+      errorSpy.mockRestore()
+      resetPoolMigrationsCacheForTests()
+    }
+  })
+
+  it('merges partial refreshes with the previous good cache while dropping routes removed from migration.json', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    vi.stubEnv('NEXT_PUBLIC_MIGRATIONS_FALLBACK', 'false')
+    resetPoolMigrationsCacheForTests()
+
+    const mainnetPool = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+    const basePool = '0x2be9d6899432e988a8b71eb80ee29a49521e2cba'
+    const monadPool = '0x47a4aaf5bbe897c4558c5780b150535eee6aa58b'
+
+    const weth = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'
+    const alcx = '0xdbdb4d16eda451d0503b854cf79d55697f90c8df'
+    const teth = '0xd09acb80c1e8f2291862c4978a008791c9167003'
+    const wsteth = '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452'
+    const ausd = '0x00000000efe302beaa2b3e6e1b18d08d69a9012a'
+    const monUsdc = '0x754704bc059f8c67012fed69bc8a327a5aafb603'
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('rpc down') })
+
+    let mainnetHealthy = true
+    let mainnetSymbol = 'MAINNET-INITIAL'
+    let baseSymbol = 'BASE-INITIAL'
+    let includeMonadRoute = true
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        if (!mainnetHealthy) return fail()
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === mainnetPool && functionName === 'name') return ok(mainnetSymbol)
+        if (address === mainnetPool && functionName === 'symbol') return ok(mainnetSymbol)
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === mainnetPool) {
+          return ok([[weth, alcx], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === weth) return ok('WETH')
+        if (functionName === 'symbol' && address === alcx) return ok('ALCX')
+        if (functionName === 'decimals' && (address === weth || address === alcx)) return ok(18)
+        return fail()
+      },
+      8453: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === basePool && functionName === 'name') return ok(baseSymbol)
+        if (address === basePool && functionName === 'symbol') return ok(baseSymbol)
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === basePool) {
+          return ok([[wsteth, teth], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === wsteth) return ok('wstETH')
+        if (functionName === 'symbol' && address === teth) return ok('tETH')
+        if (functionName === 'decimals' && (address === wsteth || address === teth)) return ok(18)
+        return fail()
+      },
+      143: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === monadPool && functionName === 'name') return ok('MONAD-ROUTE')
+        if (address === monadPool && functionName === 'symbol') return ok('MONAD-ROUTE')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === monadPool) {
+          return ok([[ausd, monUsdc], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+        if (functionName === 'symbol' && address === ausd) return ok('AUSD')
+        if (functionName === 'symbol' && address === monUsdc) return ok('USDC')
+        if (functionName === 'decimals' && (address === ausd || address === monUsdc)) return ok(6)
+        return fail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${mainnetPool}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+          {
+            old: `base/v3/${basePool}`,
+            new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+          },
+          ...(includeMonadRoute
+            ? [
+                {
+                  old: `monad/v3/${monadPool}`,
+                  new: 'monad/v3/0x14884CD9aC81c018E6C5156F8785bD57BeeAB2C5',
+                },
+              ]
+            : []),
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0x16b14c92bc1926d64a5ded68528a5135e4c00d23',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: weth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: alcx,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xc1d4d6608d346a3acbf1614881a8c11564143970',
+                chain: GqlChainValues.Base,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: wsteth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: teth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0x14884cd9ac81c018e6c5156f8785bd57beeab2c5',
+                chain: GqlChainValues.Monad,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: ausd,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: monUsdc,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    let now = 1_700_000_000_000
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      // Warm healthy cache with all 3 chains
+      const initial = await getPoolMigrations({ getClient, enableCacheInTests: true })
+      expect(initial.map(m => m.old.id)).toEqual([mainnetPool, basePool, monadPool])
+
+      // 5m later: Mainnet RPC fails completely, Base updates, Monad route is removed from migration.json
+      now += 301_000
+      mainnetHealthy = false
+      baseSymbol = 'BASE-UPDATED'
+      includeMonadRoute = false
+
+      // Trigger SWR background refresh
+      await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+      // Merged cache preserves Mainnet from previous good cache, updates Base, and drops removed Monad
+      await waitFor(async () => {
+        const merged = await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+        expect(merged.map(m => `${m.old.id}:${m.old.symbol}`)).toEqual([
+          `${mainnetPool}:MAINNET-INITIAL`,
+          `${basePool}:BASE-UPDATED`,
+        ])
+      })
+
+      // Because the refresh was partial, it retries after 1m and picks up Mainnet's recovered state
+      now += 61_000
+      mainnetHealthy = true
+      mainnetSymbol = 'MAINNET-RECOVERED'
+
+      await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+      await waitFor(async () => {
+        const recovered = await getPoolMigrations({ getClient, enableCacheInTests: true })
+
+        expect(recovered.map(m => `${m.old.id}:${m.old.symbol}`)).toEqual([
+          `${mainnetPool}:MAINNET-RECOVERED`,
+          `${basePool}:BASE-UPDATED`,
+        ])
+      })
+    } finally {
+      nowSpy.mockRestore()
+      errorSpy.mockRestore()
+      resetPoolMigrationsCacheForTests()
+    }
+  })
 })
 
 describe('useBalV3MigratablePositions', () => {

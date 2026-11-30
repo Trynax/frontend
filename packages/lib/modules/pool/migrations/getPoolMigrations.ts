@@ -597,8 +597,8 @@ async function fetchSingleTargetHydrationPool(
   apiUrl: string,
   ref: ParsedPoolRef,
   parentSignal?: AbortSignal
-): Promise<HydratedTargetPool | undefined> {
-  if (parentSignal?.aborted) return undefined
+): Promise<{ pool?: HydratedTargetPool; hadError: boolean }> {
+  if (parentSignal?.aborted) return { hadError: true }
   const { signal, cleanup } = createScopedFetchSignal(FETCH_TIMEOUT_MS, parentSignal)
 
   try {
@@ -616,7 +616,7 @@ async function fetchSingleTargetHydrationPool(
       next: { revalidate: mins(5).toSecs() },
     })
 
-    if (!response.ok) return undefined
+    if (!response.ok) return { hadError: true }
 
     const json = (await response.json()) as {
       data?: { poolGetPool?: HydratedTargetPool | null } | null
@@ -624,12 +624,12 @@ async function fetchSingleTargetHydrationPool(
 
     const pool = json.data?.poolGetPool
 
-    if (!pool) return undefined
-    if (pool.protocolVersion != null && pool.protocolVersion !== 3) return undefined
+    if (!pool) return { hadError: false }
+    if (pool.protocolVersion != null && pool.protocolVersion !== 3) return { hadError: false }
 
-    return pool
+    return { pool, hadError: false }
   } catch {
-    return undefined
+    return { hadError: true }
   } finally {
     cleanup()
   }
@@ -639,11 +639,13 @@ async function fetchTargetHydrationPools(
   apiUrl: string,
   refs: ParsedPoolRef[],
   parentSignal?: AbortSignal
-): Promise<HydratedTargetPool[]> {
-  if (refs.length === 0 || parentSignal?.aborted) return []
+): Promise<{ pools: HydratedTargetPool[]; hadError: boolean }> {
+  if (refs.length === 0) return { pools: [], hadError: false }
+  if (parentSignal?.aborted) return { pools: [], hadError: true }
 
   const byKey = new Map<string, HydratedTargetPool>()
   const { signal, cleanup } = createScopedFetchSignal(FETCH_TIMEOUT_MS, parentSignal)
+  let hadError = false
 
   try {
     const idIn = Array.from(new Set(refs.map(ref => ref.id.toLowerCase())))
@@ -676,7 +678,7 @@ async function fetchTargetHydrationPools(
   }
 
   if (parentSignal?.aborted) {
-    return Array.from(byKey.values())
+    return { pools: Array.from(byKey.values()), hadError: true }
   }
 
   const missingByKey = new Map<string, ParsedPoolRef>()
@@ -690,20 +692,22 @@ async function fetchTargetHydrationPools(
   }
 
   if (missingByKey.size > 0) {
-    const fallbackPools = await Promise.all(
+    const fallbackResults = await Promise.all(
       Array.from(missingByKey.values()).map(ref =>
         fetchSingleTargetHydrationPool(apiUrl, ref, parentSignal)
       )
     )
 
-    for (const pool of fallbackPools) {
-      if (pool) {
-        byKey.set(getPoolLookupKey(pool.chain, pool.id), pool)
+    for (const outcome of fallbackResults) {
+      if (outcome.hadError) hadError = true
+
+      if (outcome.pool) {
+        byKey.set(getPoolLookupKey(outcome.pool.chain, outcome.pool.id), outcome.pool)
       }
     }
   }
 
-  return Array.from(byKey.values())
+  return { pools: Array.from(byKey.values()), hadError }
 }
 
 function readSuccessString(
@@ -744,6 +748,33 @@ function readSuccessBytes32(
 ): Hex | undefined {
   if (item?.status !== 'success' || typeof item.result !== 'string') return undefined
   return /^0x[a-fA-F0-9]{64}$/.test(item.result) ? (item.result.toLowerCase() as Hex) : undefined
+}
+
+function logMulticallAllFailed(
+  chainId: number,
+  stage: string,
+  results: ReadonlyArray<{ status: string; error?: unknown }>
+): boolean {
+  if (results.length === 0 || !results.every(entry => entry.status === 'failure')) {
+    return false
+  }
+
+  const firstError = results[0]?.error
+  const rawMessage = firstError instanceof Error ? firstError.message : String(firstError ?? '')
+
+  logServerEvent({
+    level: 'error',
+    source: 'nextjs-server',
+    category: 'rpc',
+    flow: 'migrations-hydration',
+    chain: String(chainId),
+    errorName: firstError instanceof Error ? firstError.name : undefined,
+    message: stripServerSecrets(
+      `All ${results.length} calls failed in ${stage} multicall on chain ${chainId}${rawMessage ? `: ${rawMessage}` : ''}`
+    ),
+  })
+
+  return true
 }
 
 async function hydrateOnChainSourcePoolsForChain(
@@ -951,6 +982,14 @@ async function hydrateOnChainSourcePoolsForChain(
 
   if (signal?.aborted) return { pools: [], hasIncompletePools: true }
 
+  // viem's multicall({ allowFailure: true }) resolves rejected RPC batches as per-call `failure`
+  // entries instead of throwing. Flag the chain incomplete so callers do not cache an outage for 5m.
+  if (logMulticallAllFailed(chainId, 'pool-metadata', poolResults)) {
+    return { pools: [], hasIncompletePools: true }
+  }
+
+  let hasIncompletePools = false
+
   // Multicall 1b: V2 Vault.getPoolTokens(poolId) for resolved V2 poolIds
   const v2ResolvedMeta: Array<{
     entry: (typeof v2IndexMap)[number]
@@ -965,7 +1004,11 @@ async function hydrateOnChainSourcePoolsForChain(
 
   for (const entry of v2IndexMap) {
     const poolId = readSuccessBytes32(poolResults[entry.poolIdIdx])
-    if (!poolId) continue
+
+    if (!poolId) {
+      hasIncompletePools = true
+      continue
+    }
 
     const symbol =
       readSuccessString(poolResults[entry.symbolIdx]) ?? abbreviateAddress(entry.item.ref.id)
@@ -1016,6 +1059,10 @@ async function hydrateOnChainSourcePoolsForChain(
 
   if (signal?.aborted) return { pools: [], hasIncompletePools: true }
 
+  if (logMulticallAllFailed(chainId, 'v2-pool-tokens', v2TokenListResults)) {
+    hasIncompletePools = true
+  }
+
   // Collect all unique token addresses across V3 and V2 pools
   const v3RawTokensByPool = new Map<string, Address[]>()
   const v3TokensNeedingBufferCheck = new Set<Address>()
@@ -1029,6 +1076,7 @@ async function hydrateOnChainSourcePoolsForChain(
       !Array.isArray(tokenInfoRes.result) ||
       !Array.isArray(tokenInfoRes.result[0])
     ) {
+      hasIncompletePools = true
       continue
     }
 
@@ -1053,6 +1101,7 @@ async function hydrateOnChainSourcePoolsForChain(
     const res = v2TokenListResults[idx]
 
     if (res?.status !== 'success' || !Array.isArray(res.result) || !Array.isArray(res.result[0])) {
+      hasIncompletePools = true
       return
     }
 
@@ -1112,6 +1161,10 @@ async function hydrateOnChainSourcePoolsForChain(
 
   if (signal?.aborted) return { pools: [], hasIncompletePools: true }
 
+  if (logMulticallAllFailed(chainId, 'token-metadata', tokenMetaResults)) {
+    hasIncompletePools = true
+  }
+
   // Collect non-zero V3 buffer underlying assets to fetch their symbol + decimals
   const bufferAssetByWrapped = new Map<Address, Address>()
   const underlyingAddresses = new Set<Address>()
@@ -1120,7 +1173,13 @@ async function hydrateOnChainSourcePoolsForChain(
     const indices = tokenMetaIdx.get(tokenAddr)
     if (!indices || indices.bufferAssetIdx === undefined) continue
 
-    const underlying = readSuccessAddress(tokenMetaResults[indices.bufferAssetIdx])
+    const bufferResult = tokenMetaResults[indices.bufferAssetIdx]
+
+    if (bufferResult?.status === 'failure') {
+      hasIncompletePools = true
+    }
+
+    const underlying = readSuccessAddress(bufferResult)
 
     if (underlying && !isSameAddress(underlying, tokenAddr)) {
       bufferAssetByWrapped.set(tokenAddr, underlying)
@@ -1154,6 +1213,10 @@ async function hydrateOnChainSourcePoolsForChain(
         })
       : []
 
+  if (logMulticallAllFailed(chainId, 'underlying-token-metadata', underlyingResults)) {
+    hasIncompletePools = true
+  }
+
   const getTokenDisplayMeta = (addr: Address): { symbol: string; decimals: number | undefined } => {
     const direct = tokenMetaIdx.get(addr)
 
@@ -1178,7 +1241,6 @@ async function hydrateOnChainSourcePoolsForChain(
   }
 
   const hydrated: HydratedOnChainSourcePool[] = []
-  let hasIncompletePools = false
 
   for (const entry of v3IndexMap) {
     const rawTokens = v3RawTokensByPool.get(entry.item.ref.id)
@@ -1455,8 +1517,12 @@ async function hydrateCompactMigrationsWithStatus(
       ),
     ])
 
-    const targetPools = targetOutcome.timedOut ? [] : targetOutcome.value
-    const isPartial = hadTimeout || targetOutcome.timedOut
+    const targetPools = targetOutcome.timedOut ? [] : targetOutcome.value.pools
+
+    const isPartial =
+      hadTimeout ||
+      targetOutcome.timedOut ||
+      (!targetOutcome.timedOut && targetOutcome.value.hadError)
 
     const sourceByKey = new Map<string, HydratedOnChainSourcePool>(
       sourcePools.map(pool => [getSourceLookupKey(pool.protocol, pool.chain, pool.id), pool])
@@ -1917,9 +1983,67 @@ export function resetPoolMigrationsCacheForTests(): void {
   inFlightMigrations = undefined
 }
 
+function getMigrationRouteKey(migration: {
+  old: { protocol: 2 | 3; chainId: number; id: Address }
+  new: { chainId: number; id: Address }
+}): string {
+  return `${migration.old.chainId}:${migration.old.protocol}:${migration.old.id.toLowerCase()}->${migration.new.chainId}:${migration.new.id.toLowerCase()}`
+}
+
+function mergePartialMigrations(
+  fresh: PoolMigration[],
+  previous: PoolMigration[],
+  configuredRouteKeys?: string[]
+): PoolMigration[] {
+  const freshByKey = new Map<string, PoolMigration>(
+    fresh.map(migration => [getMigrationRouteKey(migration), migration])
+  )
+
+  const previousByKey = new Map<string, PoolMigration>(
+    previous.map(migration => [getMigrationRouteKey(migration), migration])
+  )
+
+  if (configuredRouteKeys && configuredRouteKeys.length > 0) {
+    const merged: PoolMigration[] = []
+    const seen = new Set<string>()
+
+    for (const key of configuredRouteKeys) {
+      if (seen.has(key)) continue
+      seen.add(key)
+      const entry = freshByKey.get(key) ?? previousByKey.get(key)
+      if (entry) merged.push(entry)
+    }
+
+    for (const migration of fresh) {
+      const key = getMigrationRouteKey(migration)
+      if (seen.has(key)) continue
+      seen.add(key)
+      merged.push(migration)
+    }
+
+    return merged
+  }
+
+  const merged = [...fresh]
+
+  for (const migration of previous) {
+    const key = getMigrationRouteKey(migration)
+    if (!freshByKey.has(key)) merged.push(migration)
+  }
+
+  return merged
+}
+
+type FetchPoolMigrationsResult = {
+  migrations: PoolMigration[]
+  isPartial: boolean
+  isFallback: boolean
+  configuredRouteKeys?: string[]
+}
+
 async function fetchAndHydratePoolMigrations(
   options?: HydrateCompactMigrationsOptions
-): Promise<{ migrations: PoolMigration[]; isPartial: boolean; isFallback: boolean }> {
+): Promise<FetchPoolMigrationsResult> {
   const overallDeadlineMs = options?.hydrationDeadlineMs ?? HYDRATION_DEADLINE_MS
   const { signal: overallSignal, cleanup } = createScopedFetchSignal(overallDeadlineMs)
 
@@ -1950,15 +2074,24 @@ async function fetchAndHydratePoolMigrations(
 
     const expandedByIndex = new Map<number, PoolMigration>()
     const compactEntries: Array<{ index: number; pair: CompactMigrationPair }> = []
+    const configuredRouteKeys: string[] = []
 
     rawEntries.forEach((entry, index) => {
       if (isExpandedEntry(entry)) {
-        if (isValidExpandedPoolMigration(entry)) expandedByIndex.set(index, entry)
+        if (isValidExpandedPoolMigration(entry)) {
+          expandedByIndex.set(index, entry)
+          configuredRouteKeys.push(getMigrationRouteKey(entry))
+        }
+
         return
       }
 
       const pair = parseCompactMigrationItem(entry)
-      if (pair) compactEntries.push({ index, pair })
+
+      if (pair) {
+        compactEntries.push({ index, pair })
+        configuredRouteKeys.push(getMigrationRouteKey(pair))
+      }
     })
 
     let isPartial = false
@@ -1986,10 +2119,15 @@ async function fetchAndHydratePoolMigrations(
     })
 
     if (migrations.length === 0) {
-      return { migrations: getFallbackMigrations(), isPartial: true, isFallback: true }
+      return {
+        migrations: getFallbackMigrations(),
+        isPartial: true,
+        isFallback: true,
+        configuredRouteKeys,
+      }
     }
 
-    return { migrations, isPartial, isFallback: false }
+    return { migrations, isPartial, isFallback: false, configuredRouteKeys }
   } catch (error) {
     const rawMessage = error instanceof Error ? error.message : String(error)
 
@@ -2025,35 +2163,58 @@ export async function getPoolMigrations(
     }
 
     const promise = fetchAndHydratePoolMigrations(options).then(
-      ({ migrations, isPartial, isFallback }) => {
-        if (shouldCache) {
-          if (!isFallback && migrations.length > 0) {
-            const ttl = isPartial ? PARTIAL_MIGRATIONS_CACHE_TTL_MS : MIGRATIONS_CACHE_TTL_MS
+      ({ migrations, isPartial, isFallback, configuredRouteKeys }) => {
+        if (!shouldCache) {
+          return migrations
+        }
 
-            cachedMigrations = {
-              value: migrations,
-              expiresAt: Date.now() + ttl,
-              isFallback: false,
-            }
-          } else if (
-            cachedMigrations &&
-            !cachedMigrations.isFallback &&
-            cachedMigrations.value.length > 0
-          ) {
-            // Preserve last known good data during an outage while backing off retries for 30s
-            cachedMigrations = {
-              value: cachedMigrations.value,
-              expiresAt: Date.now() + NEGATIVE_MIGRATIONS_CACHE_TTL_MS,
-              isFallback: false,
-            }
-          } else {
-            // Short negative/fallback cache prevents repeated cold-start deadline stalls during outages
-            cachedMigrations = {
-              value: migrations,
-              expiresAt: Date.now() + NEGATIVE_MIGRATIONS_CACHE_TTL_MS,
-              isFallback: true,
-            }
+        const previousGood =
+          cachedMigrations && !cachedMigrations.isFallback && cachedMigrations.value.length > 0
+            ? cachedMigrations.value
+            : undefined
+
+        if (!isFallback && migrations.length > 0) {
+          // On a partial refresh (e.g. one chain timed out or its multicall returned all failures),
+          // preserve previously cached routes still listed in migration.json while retrying in 1m.
+          const resolvedValue =
+            isPartial && previousGood
+              ? mergePartialMigrations(migrations, previousGood, configuredRouteKeys)
+              : migrations
+
+          const ttl = isPartial ? PARTIAL_MIGRATIONS_CACHE_TTL_MS : MIGRATIONS_CACHE_TTL_MS
+
+          cachedMigrations = {
+            value: resolvedValue,
+            expiresAt: Date.now() + ttl,
+            isFallback: false,
           }
+
+          return resolvedValue
+        }
+
+        if (previousGood) {
+          // Preserve last known good data during an outage while backing off retries for 30s
+          const preserved =
+            configuredRouteKeys && configuredRouteKeys.length > 0
+              ? mergePartialMigrations([], previousGood, configuredRouteKeys)
+              : previousGood
+
+          const resolvedValue = preserved.length > 0 ? preserved : previousGood
+
+          cachedMigrations = {
+            value: resolvedValue,
+            expiresAt: Date.now() + NEGATIVE_MIGRATIONS_CACHE_TTL_MS,
+            isFallback: false,
+          }
+
+          return resolvedValue
+        }
+
+        // Short negative/fallback cache prevents repeated cold-start deadline stalls during outages
+        cachedMigrations = {
+          value: migrations,
+          expiresAt: Date.now() + NEGATIVE_MIGRATIONS_CACHE_TTL_MS,
+          isFallback: true,
         }
 
         return migrations
