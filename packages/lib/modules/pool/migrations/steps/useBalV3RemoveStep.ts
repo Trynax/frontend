@@ -48,7 +48,7 @@ export type BuildBalV3RemoveCallDataParams = {
 }
 
 export type UseBalV3RemoveStepParams = {
-  oldPool: SourceBalV3PoolInfo
+  oldPool: SourceBalV3PoolInfo | undefined
   exitMode: BalV3ExitMode
   targetRouter: Address | undefined
   unwrapWrapped: boolean[]
@@ -200,7 +200,7 @@ export function useBalV3RemoveStep({
   const [isStepActivated, setIsStepActivated] = useState(false)
   const [transaction, setTransaction] = useState<ManagedResult | undefined>()
 
-  const scopeKey = `${oldPool.chainId}:${oldPool.id}:${userAddress ?? ''}`
+  const scopeKey = `${oldPool?.chainId ?? 0}:${oldPool?.id ?? ''}:${userAddress ?? ''}`
 
   const [latchedResult, setLatchedResult] = useState<{
     scopeKey: string
@@ -273,17 +273,18 @@ export function useBalV3RemoveStep({
   const receivedTokens = effectiveScopeMatch ? latchedResult.receivedTokens : []
 
   const validPermit = useMemo(() => {
-    if (!bptPermit || !userAddress || !targetRouter) return undefined
+    if (!oldPool || !bptPermit || !userAddress || !targetRouter) return undefined
     const matchesOwner = isSameAddress(bptPermit.approval.owner, userAddress)
     const matchesSpender = isSameAddress(bptPermit.approval.spender, targetRouter)
     const matchesToken = isSameAddress(bptPermit.approval.token, oldPool.id)
     const matchesAmount = bptPermit.approval.amount === exactBptAmountIn
 
     return matchesOwner && matchesSpender && matchesToken && matchesAmount ? bptPermit : undefined
-  }, [bptPermit, userAddress, targetRouter, oldPool.id, exactBptAmountIn])
+  }, [oldPool, bptPermit, userAddress, targetRouter, exactBptAmountIn])
 
   const txConfig = useMemo<TransactionConfig | undefined>(() => {
     if (
+      !oldPool ||
       !userAddress ||
       !targetRouter ||
       !isBalV3SupportedChain(oldPool.chainId) ||
@@ -323,14 +324,14 @@ export function useBalV3RemoveStep({
   const labels = useMemo<TransactionLabels>(
     () => ({
       init: 'Remove liquidity',
-      title: `Remove from ${oldPool.symbol}`,
-      description: `Remove liquidity from ${oldPool.name || oldPool.symbol}.`,
+      title: `Remove from ${oldPool?.symbol ?? 'pool'}`,
+      description: `Remove liquidity from ${oldPool?.name || oldPool?.symbol || 'Balancer V3 pool'}.`,
       confirming: 'Confirming remove...',
       confirmed: 'Liquidity removed!',
-      tooltip: `Remove liquidity from ${oldPool.name || oldPool.symbol}.`,
-      poolId: oldPool.id,
+      tooltip: `Remove liquidity from ${oldPool?.name || oldPool?.symbol || 'Balancer V3 pool'}.`,
+      poolId: oldPool?.id,
     }),
-    [oldPool.id, oldPool.name, oldPool.symbol]
+    [oldPool?.id, oldPool?.name, oldPool?.symbol]
   )
 
   const isSendEnabled = Boolean(

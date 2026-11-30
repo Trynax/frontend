@@ -2501,4 +2501,475 @@ describe('PoolMigrationModal, MigrateLiquiditySummary, and PoolMigrationPage', (
       'false'
     )
   })
+
+  describe('Balancer V2 migrations and Aave stkABPTv2 unstaking', () => {
+    const AAVE: Address = '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9'
+    const STK_ABPT_V2: Address = '0x9eda81c21c273a82be9bbc19b6a6182212068101'
+
+    const V2_AAVE_MIGRATION: PoolMigration = {
+      old: {
+        protocol: 2,
+        chainId: 1,
+        id: '0x3de27efa2f1aa663ae5d458857e731c129069f29',
+        poolId: '0x3de27efa2f1aa663ae5d458857e731c129069f29000200000000000000000588',
+        name: 'Balancer 20wstETH-80AAVE',
+        symbol: '20wstETH-80AAVE',
+        type: 'WEIGHTED',
+        v2PoolKind: 'standard',
+        vaultAssets: [AAVE, WSTETH],
+        aaveStakeToken: STK_ABPT_V2,
+        isPaused: false,
+        isInRecoveryMode: true,
+        tokens: [
+          { index: 0, address: AAVE, symbol: 'AAVE', decimals: 18 },
+          { index: 1, address: WSTETH, symbol: 'wstETH', decimals: 18 },
+        ],
+      },
+      new: {
+        protocol: 3,
+        chainId: 1,
+        id: '0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
+      },
+    }
+
+    const V2_COMPOSABLE_GHO_MIGRATION: PoolMigration = {
+      old: {
+        protocol: 2,
+        chainId: 1,
+        id: '0x8353157092ed8be69a9df8f95af097bbf33cb2af',
+        poolId: '0x8353157092ed8be69a9df8f95af097bbf33cb2af0000000000000000000005d9',
+        name: 'Balancer GHO/USDT/USDC',
+        symbol: 'GHO/USDT/USDC',
+        type: 'COMPOSABLE_STABLE',
+        v2PoolKind: 'composableStable',
+        bptIndex: 1,
+        vaultAssets: [GHO, '0x8353157092ed8be69a9df8f95af097bbf33cb2af', USDC, USDT],
+        gaugeAddress: '0xf720e9133a5e8f81450226755469a473a134f212',
+        gaugeAddresses: ['0xf720e9133a5e8f81450226755469a473a134f212'],
+        isPaused: false,
+        isInRecoveryMode: true,
+        tokens: [
+          { index: 0, address: GHO, symbol: 'GHO', decimals: 18 },
+          { index: 2, address: USDC, symbol: 'USDC', decimals: 6 },
+          { index: 3, address: USDT, symbol: 'USDT', decimals: 6 },
+        ],
+      },
+      new: {
+        protocol: 3,
+        chainId: 1,
+        id: '0x0a22eae1008c218d22c27a00b6f712483e32229a',
+      },
+    }
+
+    function makeAaveTargetPool(): Pool {
+      return {
+        id: '0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
+        address: '0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
+        chain: GqlChainValues.Mainnet,
+        protocolVersion: 3,
+        type: GqlPoolTypeValues.Weighted,
+        symbol: '0xFF-20wstETH-80AAVE',
+        name: 'Frontier 20wstETH-80AAVE',
+        tags: [],
+        liquidityManagement: { disableUnbalancedLiquidity: false },
+        dynamicData: { totalShares: '1000', aprItems: [] },
+        poolTokens: [
+          {
+            index: 0,
+            address: AAVE,
+            symbol: 'AAVE',
+            decimals: 18,
+            balance: '800',
+            isErc4626: false,
+          },
+          {
+            index: 1,
+            address: WSTETH,
+            symbol: 'wstETH',
+            decimals: 18,
+            balance: '200',
+            isErc4626: false,
+          },
+        ],
+      } as unknown as Pool
+    }
+
+    it('omits BPT permit/approval step for wallet-only V2 migration and wraps underlying into Frontier boosted target', async () => {
+      const multicallMock = vi.fn().mockResolvedValue([
+        {
+          status: 'success',
+          result: [
+            V2_COMPOSABLE_GHO_MIGRATION.old.protocol === 2
+              ? V2_COMPOSABLE_GHO_MIGRATION.old.vaultAssets
+              : [],
+            [
+              100_000_000_000_000_000_000n, // 100 GHO
+              999_000_000_000_000_000_000_000n, // vault BPT
+              80_000_000n, // 80 USDC
+              80_000_000n, // 80 USDT
+            ],
+            1n,
+          ],
+        },
+        { status: 'success', result: 1_000_000_000_000_000_000_000_000n },
+        { status: 'success', result: 100_000_000_000_000_000_000n }, // getActualSupply
+      ])
+
+      const setWrapMock = vi.fn()
+      const setHumanAmountsMock = vi.fn()
+
+      usePublicClientMock.mockReturnValue({
+        simulateContract: vi.fn(),
+        multicall: multicallMock,
+        readContract: vi.fn(),
+      })
+
+      useUserSettingsMock.mockReturnValue({ shouldUseSignatures: true, slippage: '0.5' })
+      useIsSafeAccountMock.mockReturnValue(false)
+      useShouldBatchTransactionsMock.mockReturnValue(false)
+      useSdkWalletClientMock.mockReturnValue({ sdkClient: undefined, isLoading: false })
+      useTokenApprovalStepsMock.mockReturnValue({ isLoading: false, steps: [] })
+      usePoolMock.mockReturnValue({ pool: makeTarget2TokenPool() })
+
+      useTokensMock.mockReturnValue({
+        usdValueForTokenAddress: priceUnderlyingTokensAtOneDollar,
+        stopTokenPricePolling: vi.fn(),
+      })
+
+      usePoolMigrationsMock.mockReturnValue({
+        migratablePositions: [
+          {
+            migration: V2_COMPOSABLE_GHO_MIGRATION,
+            walletBptBalance: 100_000_000_000_000_000_000n,
+            stakedBptBalance: 0n,
+            gaugeBalances: [],
+            totalBptBalance: 100_000_000_000_000_000_000n,
+            estimatedUsdValue: 260,
+          },
+        ],
+        isLoading: false,
+        refetch: vi.fn(),
+        getMigrationsForTarget: () => [V2_COMPOSABLE_GHO_MIGRATION],
+      })
+
+      useAddLiquidityMock.mockReturnValue({
+        transactionSteps: {
+          steps: [
+            {
+              id: 'add-liquidity',
+              stepType: 'addLiquidity',
+              labels: { init: 'Add liquidity', tooltip: 'Add liquidity' },
+              isComplete: () => false,
+              renderAction: () => <button type="button">Add</button>,
+            },
+          ],
+          isLoading: false,
+        },
+        humanAmountsIn: [
+          { tokenAddress: USDC, humanAmount: '80', symbol: 'USDC', decimals: 6 },
+          { tokenAddress: USDT, humanAmount: '80', symbol: 'USDT', decimals: 6 },
+        ],
+        setHumanAmountsIn: setHumanAmountsMock,
+        wrapUnderlying: [false, false],
+        setWrapUnderlyingByIndex: setWrapMock,
+        wantsProportional: true,
+        setWantsProportional: vi.fn(),
+        referenceAmountAddress: USDC,
+        setReferenceAmountAddress: vi.fn(),
+        isMinimumDepositMet: true,
+        hasQuoteContext: true,
+        addLiquidityTxHash: undefined,
+        urlTxHash: undefined,
+        lastTransaction: undefined,
+        totalUSDValue: '160',
+        simulationQuery: {
+          data: makeDepositQuote([
+            [USDC, 80_000_000n],
+            [USDT, 80_000_000n],
+          ]),
+          error: null,
+          isLoading: false,
+          isFetching: false,
+        },
+        slippage: '0.5',
+      })
+
+      function Wrapper({ children }: PropsWithChildren) {
+        return (
+          <TransactionStateProvider>
+            <MigrateLiquidityProvider migration={V2_COMPOSABLE_GHO_MIGRATION}>
+              {children}
+            </MigrateLiquidityProvider>
+          </TransactionStateProvider>
+        )
+      }
+
+      const { result } = testHook(() => useMigrateLiquidity(), { wrapper: Wrapper })
+
+      await waitFor(() => expect(result.current.amounts).toHaveLength(3))
+
+      // No BPT permit or approval step for Balancer V2!
+      expect(result.current.migrationSteps.steps.map(s => s.id)).toEqual([
+        'remove-balv2-liquidity',
+        'add-liquidity',
+      ])
+
+      // Underlying USDC/USDT from V2 ComposableStable must set wrapUnderlying -> true for Frontier V3 boosted pool
+      expect(setWrapMock).toHaveBeenCalledWith(0, true)
+      expect(setWrapMock).toHaveBeenCalledWith(1, true)
+    })
+
+    it('wires gauge unstake before V2 exit when V2 position is gauge-staked', async () => {
+      const multicallMock = vi.fn().mockResolvedValue([
+        {
+          status: 'success',
+          result: [
+            V2_COMPOSABLE_GHO_MIGRATION.old.protocol === 2
+              ? V2_COMPOSABLE_GHO_MIGRATION.old.vaultAssets
+              : [],
+            [100_000_000_000_000_000_000n, 999_000n, 80_000_000n, 80_000_000n],
+            1n,
+          ],
+        },
+        { status: 'success', result: 1_000_000_000_000_000_000_000n },
+        { status: 'success', result: 100_000_000_000_000_000_000n },
+      ])
+
+      usePublicClientMock.mockReturnValue({
+        simulateContract: vi.fn(),
+        multicall: multicallMock,
+        readContract: vi.fn(),
+      })
+
+      useUserSettingsMock.mockReturnValue({ shouldUseSignatures: true, slippage: '0.5' })
+      useIsSafeAccountMock.mockReturnValue(false)
+      useShouldBatchTransactionsMock.mockReturnValue(false)
+      useSdkWalletClientMock.mockReturnValue({ sdkClient: undefined, isLoading: false })
+      useTokenApprovalStepsMock.mockReturnValue({ isLoading: false, steps: [] })
+      usePoolMock.mockReturnValue({ pool: makeTarget2TokenPool() })
+
+      useTokensMock.mockReturnValue({
+        usdValueForTokenAddress: priceUnderlyingTokensAtOneDollar,
+        stopTokenPricePolling: vi.fn(),
+      })
+
+      usePoolMigrationsMock.mockReturnValue({
+        migratablePositions: [
+          {
+            migration: V2_COMPOSABLE_GHO_MIGRATION,
+            walletBptBalance: 0n,
+            stakedBptBalance: 50_000_000_000_000_000_000n,
+            gaugeBalances: [
+              {
+                gaugeAddress: '0xf720e9133a5e8f81450226755469a473a134f212',
+                balance: 50_000_000_000_000_000_000n,
+              },
+            ],
+            totalBptBalance: 50_000_000_000_000_000_000n,
+            estimatedUsdValue: 130,
+          },
+        ],
+        isLoading: false,
+        refetch: vi.fn(),
+        getMigrationsForTarget: () => [V2_COMPOSABLE_GHO_MIGRATION],
+      })
+
+      useAddLiquidityMock.mockReturnValue({
+        transactionSteps: {
+          steps: [
+            {
+              id: 'add-liquidity',
+              stepType: 'addLiquidity',
+              labels: { init: 'Add liquidity', tooltip: 'Add liquidity' },
+              isComplete: () => false,
+              renderAction: () => <button type="button">Add</button>,
+            },
+          ],
+          isLoading: false,
+        },
+        humanAmountsIn: [],
+        setHumanAmountsIn: vi.fn(),
+        wrapUnderlying: [true, true],
+        setWrapUnderlyingByIndex: vi.fn(),
+        wantsProportional: true,
+        setWantsProportional: vi.fn(),
+        referenceAmountAddress: USDC,
+        setReferenceAmountAddress: vi.fn(),
+        isMinimumDepositMet: true,
+        hasQuoteContext: true,
+        addLiquidityTxHash: undefined,
+        urlTxHash: undefined,
+        lastTransaction: undefined,
+        totalUSDValue: '80',
+        simulationQuery: { data: undefined, error: null, isLoading: false, isFetching: false },
+        slippage: '0.5',
+      })
+
+      function Wrapper({ children }: PropsWithChildren) {
+        return (
+          <TransactionStateProvider>
+            <MigrateLiquidityProvider migration={V2_COMPOSABLE_GHO_MIGRATION}>
+              {children}
+            </MigrateLiquidityProvider>
+          </TransactionStateProvider>
+        )
+      }
+
+      const { result } = testHook(() => useMigrateLiquidity(), { wrapper: Wrapper })
+
+      await waitFor(() => expect(result.current.amounts).toHaveLength(3))
+
+      expect(result.current.hadGaugeBalance).toBe(true)
+      expect(result.current.hadAaveStake).toBe(false)
+
+      expect(result.current.migrationSteps.steps.map(s => s.id)).toEqual([
+        'unstake-balv3-gauge',
+        'remove-balv2-liquidity',
+        'add-liquidity',
+      ])
+    })
+
+    it('wires Aave stkABPTv2 cooldown + redeem before V2 exit and renders V2 + Aave staked + Recovery exit labels', async () => {
+      const multicallMock = vi.fn().mockResolvedValue([
+        {
+          status: 'success',
+          result: [
+            [AAVE, WSTETH],
+            [800_000_000_000_000_000_000n, 200_000_000_000_000_000_000n],
+            1n,
+          ],
+        },
+        { status: 'success', result: 1_000_000_000_000_000_000_000n },
+      ])
+
+      usePublicClientMock.mockReturnValue({
+        simulateContract: vi.fn(),
+        multicall: multicallMock,
+        readContract: vi.fn(),
+      })
+
+      useUserSettingsMock.mockReturnValue({ shouldUseSignatures: true, slippage: '0.5' })
+      useIsSafeAccountMock.mockReturnValue(false)
+      useShouldBatchTransactionsMock.mockReturnValue(false)
+      useSdkWalletClientMock.mockReturnValue({ sdkClient: undefined, isLoading: false })
+      useTokenApprovalStepsMock.mockReturnValue({ isLoading: false, steps: [] })
+      usePoolMock.mockReturnValue({ pool: makeAaveTargetPool() })
+
+      useTokensMock.mockReturnValue({
+        usdValueForTokenAddress: (_addr: string, _chain: string, amount: string) =>
+          String(Number(amount) * 100),
+        stopTokenPricePolling: vi.fn(),
+      })
+
+      const sharesBalance = 10_000_000_000_000_000_000n
+
+      usePoolMigrationsMock.mockReturnValue({
+        migratablePositions: [
+          {
+            migration: V2_AAVE_MIGRATION,
+            walletBptBalance: 0n,
+            stakedBptBalance: sharesBalance,
+            gaugeBalances: [],
+            aaveStake: {
+              stakeTokenAddress: STK_ABPT_V2,
+              sharesBalance,
+              bptBalance: sharesBalance,
+              cooldownSeconds: 0n,
+              unstakeWindow: 172_800n,
+              cooldownTimestamp: 0n,
+              cooldownAmount: 0n,
+              inPostSlashingPeriod: false,
+              canRedeemImmediately: true,
+            },
+            totalBptBalance: sharesBalance,
+            estimatedUsdValue: 1000,
+          },
+        ],
+        isLoading: false,
+        refetch: vi.fn(),
+        getMigrationsForTarget: () => [V2_AAVE_MIGRATION],
+      })
+
+      useAddLiquidityMock.mockReturnValue({
+        transactionSteps: {
+          steps: [
+            {
+              id: 'add-liquidity',
+              stepType: 'addLiquidity',
+              labels: { init: 'Add liquidity', tooltip: 'Add liquidity' },
+              isComplete: () => false,
+              renderAction: () => <button type="button">Add</button>,
+            },
+          ],
+          isLoading: false,
+        },
+        humanAmountsIn: [
+          { tokenAddress: AAVE, humanAmount: '8', symbol: 'AAVE', decimals: 18 },
+          { tokenAddress: WSTETH, humanAmount: '2', symbol: 'wstETH', decimals: 18 },
+        ],
+        setHumanAmountsIn: vi.fn(),
+        wrapUnderlying: [false, false],
+        setWrapUnderlyingByIndex: vi.fn(),
+        wantsProportional: true,
+        setWantsProportional: vi.fn(),
+        referenceAmountAddress: AAVE,
+        setReferenceAmountAddress: vi.fn(),
+        isMinimumDepositMet: true,
+        hasQuoteContext: true,
+        addLiquidityTxHash: undefined,
+        urlTxHash: undefined,
+        lastTransaction: undefined,
+        totalUSDValue: '1000',
+        simulationQuery: {
+          data: {
+            bptOut: { amount: 10_000_000_000_000_000_000n },
+            sdkQueryOutput: {
+              amountsIn: [
+                { token: { address: AAVE, decimals: 18 }, amount: 8_000_000_000_000_000_000n },
+                { token: { address: WSTETH, decimals: 18 }, amount: 2_000_000_000_000_000_000n },
+              ],
+            },
+          },
+          error: null,
+          isLoading: false,
+          isFetching: false,
+        },
+        slippage: '0.5',
+      })
+
+      function Wrapper({ children }: PropsWithChildren) {
+        return (
+          <TransactionStateProvider>
+            <MigrateLiquidityProvider migration={V2_AAVE_MIGRATION}>
+              {children}
+            </MigrateLiquidityProvider>
+          </TransactionStateProvider>
+        )
+      }
+
+      const { result } = testHook(() => useMigrateLiquidity(), { wrapper: Wrapper })
+
+      await waitFor(() => expect(result.current.amounts).toHaveLength(2))
+
+      expect(result.current.hadAaveStake).toBe(true)
+      expect(result.current.hadGaugeBalance).toBe(false)
+
+      expect(result.current.migrationSteps.steps.map(s => s.id)).toEqual([
+        'cooldown-aave-stake',
+        'redeem-aave-stake',
+        'remove-balv2-liquidity',
+        'add-liquidity',
+      ])
+
+      renderWithProviders(
+        <MigrateLiquidityProvider migration={V2_AAVE_MIGRATION}>
+          <MigrateLiquiditySummary />
+        </MigrateLiquidityProvider>
+      )
+
+      expect(await screen.findByText('From Balancer V2')).toBeInTheDocument()
+      expect(screen.getByText('Aave staked')).toBeInTheDocument()
+      expect(screen.getByText('Recovery exit')).toBeInTheDocument()
+    })
+  })
 })

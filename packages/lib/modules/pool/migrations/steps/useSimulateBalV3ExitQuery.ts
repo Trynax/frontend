@@ -25,7 +25,7 @@ export type BalV3OutputToken = {
 }
 
 export type UseSimulateBalV3ExitQueryParams = {
-  oldPool: SourceBalV3PoolInfo
+  oldPool: SourceBalV3PoolInfo | undefined
   exactBptAmountIn: bigint
   slippage: string | number
   enabled?: boolean
@@ -166,26 +166,37 @@ export function useSimulateBalV3ExitQuery({
   slippage,
   enabled = true,
 }: UseSimulateBalV3ExitQueryParams): UseSimulateBalV3ExitQueryResult {
-  const supportedChainId = isBalV3SupportedChain(oldPool.chainId) ? oldPool.chainId : undefined
+  const supportedChainId =
+    oldPool && isBalV3SupportedChain(oldPool.chainId) ? oldPool.chainId : undefined
+
   const publicClient = usePublicClient({ chainId: supportedChainId })
 
-  const exitMode = useMemo(() => resolveBalV3ExitMode(oldPool), [oldPool])
-  const unwrapWrapped = useMemo(() => getBalV3UnwrapWrapped(oldPool), [oldPool])
+  const exitMode = useMemo<BalV3ExitMode>(
+    () => (oldPool ? resolveBalV3ExitMode(oldPool) : 'proportional'),
+    [oldPool]
+  )
+
+  const unwrapWrapped = useMemo(() => (oldPool ? getBalV3UnwrapWrapped(oldPool) : []), [oldPool])
 
   const targetRouter = useMemo(
-    () => getBalV3ExitTargetRouter(oldPool.chainId, exitMode),
-    [oldPool.chainId, exitMode]
+    () => (oldPool ? getBalV3ExitTargetRouter(oldPool.chainId, exitMode) : undefined),
+    [oldPool, exitMode]
   )
 
   const isQueryEnabled = Boolean(
-    enabled && publicClient && targetRouter && exactBptAmountIn > 0n && oldPool.tokens.length > 0
+    enabled &&
+    oldPool &&
+    publicClient &&
+    targetRouter &&
+    exactBptAmountIn > 0n &&
+    oldPool.tokens.length > 0
   )
 
   const query = useQuery<SimulateExitData, Error>({
     queryKey: [
       'balv3-exit-simulation',
-      oldPool.chainId,
-      oldPool.id,
+      oldPool?.chainId,
+      oldPool?.id,
       exitMode,
       exactBptAmountIn.toString(),
       unwrapWrapped,
@@ -194,6 +205,10 @@ export function useSimulateBalV3ExitQuery({
     gcTime: 0,
     ...onlyExplicitRefetch,
     queryFn: async () => {
+      if (!oldPool) {
+        throw new Error('Missing Balancer V3 source pool configuration')
+      }
+
       if (!publicClient) {
         throw new Error(`Missing public client for Balancer V3 chain ${oldPool.chainId}`)
       }
@@ -243,7 +258,7 @@ export function useSimulateBalV3ExitQuery({
   })
 
   const outputTokens = useMemo(
-    () => getBalV3ExpectedOutputTokens(oldPool, exitMode, query.data?.tokensOut),
+    () => (oldPool ? getBalV3ExpectedOutputTokens(oldPool, exitMode, query.data?.tokensOut) : []),
     [oldPool, exitMode, query.data?.tokensOut]
   )
 

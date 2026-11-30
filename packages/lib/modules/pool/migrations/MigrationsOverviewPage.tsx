@@ -33,6 +33,7 @@ import { useUserAccount } from '../../web3/UserAccountProvider'
 import {
   formatBptAmount,
   getMigrationDisplayMeta,
+  isRecoveryExitMigration,
   useTargetMigrationPools,
 } from './BalV3MigrationPromptModal'
 import { usePoolMigrations } from './PoolMigrationsProvider'
@@ -54,13 +55,13 @@ export function MigrationsOverviewPage() {
             {`Migrate to ${PROJECT_CONFIG.projectName}`}
           </Heading>
           <Text color="font.secondary">
-            {`Scan your connected wallet and Balancer V3 gauges to migrate liquidity directly into ${PROJECT_CONFIG.projectName} V3 pools.`}
+            {`Scan your connected wallet, Balancer gauges, and Aave Safety Module stake to migrate V2 and V3 liquidity directly into ${PROJECT_CONFIG.projectName} V3 pools.`}
           </Text>
         </VStack>
 
         <VStack align="start" spacing="md" w="full">
           <Heading as="h2" size="h4">
-            Your Balancer V3 positions
+            Your Balancer positions
           </Heading>
 
           {!isConnected && (
@@ -70,7 +71,7 @@ export function MigrationsOverviewPage() {
                   Connect your wallet
                 </Heading>
                 <Text color="font.secondary">
-                  {`Connect a wallet to check Mainnet, Base, and Monad for Balancer V3 wallet and gauge-staked positions eligible to migrate to ${PROJECT_CONFIG.projectName}.`}
+                  {`Connect a wallet to check Mainnet, Base, and Monad for Balancer V2 and V3 wallet and staked positions eligible to migrate to ${PROJECT_CONFIG.projectName}.`}
                 </Text>
                 <Box>
                   <ConnectWallet />
@@ -90,10 +91,10 @@ export function MigrationsOverviewPage() {
             <Card variant="level2">
               <VStack align="start" spacing="md" w="full">
                 <Heading as="h3" size="h5">
-                  No migratable Balancer V3 positions found
+                  No migratable Balancer positions found
                 </Heading>
                 <Text color="font.secondary">
-                  {`We found no active Balancer V3 wallet or gauge-staked balances matching supported ${PROJECT_CONFIG.projectName} migration routes.`}
+                  {`We found no active Balancer V2 or V3 wallet or staked balances matching supported ${PROJECT_CONFIG.projectName} migration routes.`}
                 </Text>
                 <HStack spacing="sm" wrap="wrap">
                   <Button as={NextLink} href="/pools" variant="primary">
@@ -128,7 +129,10 @@ export function MigrationsOverviewPage() {
                 } = getMigrationDisplayMeta(migration, targetPoolsByKey)
 
                 return (
-                  <Card key={`${migration.old.chainId}:${migration.old.id}`} variant="level2">
+                  <Card
+                    key={`${migration.old.protocol}:${migration.old.chainId}:${migration.old.id}`}
+                    variant="level2"
+                  >
                     <VStack align="start" spacing="md" w="full">
                       <HStack justify="space-between" w="full" wrap="wrap">
                         <VStack align="start" spacing="xs">
@@ -141,7 +145,10 @@ export function MigrationsOverviewPage() {
                                 </Text>
                               </HStack>
                             </BalBadge>
-                            {migration.old.isPaused && (
+                            <Badge colorScheme="gray" fontSize="xs" rounded="full">
+                              {`V${migration.old.protocol}`}
+                            </Badge>
+                            {isRecoveryExitMigration(migration) && (
                               <Badge colorScheme="orange" fontSize="xs" rounded="full">
                                 Recovery exit
                               </Badge>
@@ -248,7 +255,7 @@ export function MigrationsOverviewPage() {
         <VStack align="start" spacing="md" w="full">
           <HStack spacing="sm">
             <Heading as="h2" size="h4">
-              All supported Balancer V3 pools
+              All supported Balancer pools
             </Heading>
             <BalBadge>
               <Text fontSize="xs" fontWeight="semibold">
@@ -260,7 +267,7 @@ export function MigrationsOverviewPage() {
           <Card variant="level2" w="full">
             {poolMigrations.length === 0 ? (
               <Text color="font.secondary">
-                No Balancer V3 migration routes are currently configured.
+                No Balancer migration routes are currently configured.
               </Text>
             ) : (
               <Box overflowX="auto" w="full">
@@ -268,7 +275,7 @@ export function MigrationsOverviewPage() {
                   <Thead>
                     <Tr>
                       <Th>Network</Th>
-                      <Th>Source Balancer V3 pool</Th>
+                      <Th>Source Balancer pool</Th>
                       <Th>{`Target ${PROJECT_CONFIG.projectName} pool`}</Th>
                       <Th isNumeric>Target APR</Th>
                       <Th isNumeric>Action</Th>
@@ -295,7 +302,9 @@ export function MigrationsOverviewPage() {
                         )
 
                       return (
-                        <Tr key={`${migration.old.chainId}:${migration.old.id}`}>
+                        <Tr
+                          key={`${migration.old.protocol}:${migration.old.chainId}:${migration.old.id}`}
+                        >
                           <Td>
                             <HStack spacing="xs">
                               <NetworkIcon chain={oldGqlChain} size={5} />
@@ -315,7 +324,10 @@ export function MigrationsOverviewPage() {
                                 >
                                   {migration.old.symbol}
                                 </Link>
-                                {migration.old.isPaused && (
+                                <Badge colorScheme="gray" fontSize="2xs" rounded="full">
+                                  {`V${migration.old.protocol}`}
+                                </Badge>
+                                {isRecoveryExitMigration(migration) && (
                                   <Badge colorScheme="orange" fontSize="2xs" rounded="full">
                                     Recovery
                                   </Badge>
