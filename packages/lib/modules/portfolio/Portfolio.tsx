@@ -28,8 +28,8 @@ export default function Portfolio() {
 
   const bannerText =
     migratablePositions.length === 1 && firstPosition
-      ? `You have liquidity in Balancer V3 ${firstPosition.migration.old.symbol} on ${getChainName(firstPosition.migration.old.chainId as SupportedChainId)} ready to migrate to ${PROJECT_CONFIG.projectName}.`
-      : `You have ${migratablePositions.length} Balancer V3 liquidity positions ready to migrate to ${PROJECT_CONFIG.projectName}.`
+      ? `You have liquidity in Balancer V${firstPosition.migration.old.protocol} ${firstPosition.migration.old.symbol} on ${getChainName(firstPosition.migration.old.chainId as SupportedChainId)} ready to migrate to ${PROJECT_CONFIG.projectName}.`
+      : `You have ${migratablePositions.length} Balancer liquidity positions ready to migrate to ${PROJECT_CONFIG.projectName}.`
 
   return (
     <Stack gap={20} width="full">

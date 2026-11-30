@@ -54,7 +54,7 @@ export function MigrationAlert({ pool }: Props) {
             w="full"
           >
             <Text color="black">
-              {`You have liquidity in Balancer V3 ${source.symbol} on ${chainName}. Migrate your position to this ${PROJECT_CONFIG.projectName} pool.`}
+              {`You have liquidity in Balancer V${source.protocol} ${source.symbol} on ${chainName}. Migrate your position to this ${PROJECT_CONFIG.projectName} pool.`}
             </Text>
             <BalAlertButton onClick={() => router.push(migrateHref)}>Migrate</BalAlertButton>
           </HStack>

@@ -48,7 +48,7 @@ export type BuildBalV3RemoveCallDataParams = {
 }
 
 export type UseBalV3RemoveStepParams = {
-  oldPool: SourceBalV3PoolInfo
+  oldPool: SourceBalV3PoolInfo | undefined
   exitMode: BalV3ExitMode
   targetRouter: Address | undefined
   unwrapWrapped: boolean[]
@@ -198,9 +198,25 @@ export function useBalV3RemoveStep({
 }: UseBalV3RemoveStepParams): UseBalV3RemoveStepResult {
   const { userAddress } = useUserAccount()
   const [isStepActivated, setIsStepActivated] = useState(false)
-  const [transaction, setTransaction] = useState<ManagedResult | undefined>()
 
-  const scopeKey = `${oldPool.chainId}:${oldPool.id}:${userAddress ?? ''}`
+  const scopeKey = `${oldPool?.chainId ?? 0}:${oldPool?.id ?? ''}:${userAddress ?? ''}`
+
+  const [scopedTransaction, setScopedTransaction] = useState<{
+    scopeKey: string
+    tx: ManagedResult | undefined
+  }>({
+    scopeKey,
+    tx: undefined,
+  })
+
+  const transaction = scopedTransaction.scopeKey === scopeKey ? scopedTransaction.tx : undefined
+
+  const handleTransactionChange = useCallback(
+    (nextTx: ManagedResult) => {
+      setScopedTransaction({ scopeKey, tx: nextTx })
+    },
+    [scopeKey]
+  )
 
   const [latchedResult, setLatchedResult] = useState<{
     scopeKey: string
@@ -215,6 +231,8 @@ export function useBalV3RemoveStep({
   const handledTxRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
+    setScopedTransaction(prev => (prev.scopeKey === scopeKey ? prev : { scopeKey, tx: undefined }))
+
     setLatchedResult(prev => {
       if (prev.scopeKey === scopeKey) return prev
       handledTxRef.current = undefined
@@ -227,14 +245,22 @@ export function useBalV3RemoveStep({
   }, [scopeKey])
 
   const isTxSuccess = isTransactionSuccess(transaction)
+  const txHash = transaction?.result.data?.transactionHash ?? transaction?.execution.data
+
+  const triggerRefetchOnce = useCallback(
+    (keySuffix?: string) => {
+      const txKey = `${scopeKey}:${keySuffix ?? 'confirmed'}`
+      if (handledTxRef.current === txKey) return
+
+      handledTxRef.current = txKey
+      return refetchBalances?.()
+    },
+    [scopeKey, refetchBalances]
+  )
 
   useEffect(() => {
     if (!isTxSuccess) return
     const logs = transaction?.result.data?.logs ?? []
-
-    const txKey =
-      transaction?.result.data?.transactionHash ?? transaction?.execution.data ?? 'confirmed'
-
     const parsed = parseBalV3RemoveReceipt(logs, userAddress, outputTokens)
 
     setLatchedResult(prev => {
@@ -253,18 +279,14 @@ export function useBalV3RemoveStep({
       }
     })
 
-    if (handledTxRef.current !== txKey) {
-      handledTxRef.current = txKey
-      void refetchBalances?.()
-    }
+    void triggerRefetchOnce(txHash)
   }, [
     isTxSuccess,
     outputTokens,
-    refetchBalances,
     scopeKey,
-    transaction?.execution.data,
     transaction?.result.data?.logs,
-    transaction?.result.data?.transactionHash,
+    triggerRefetchOnce,
+    txHash,
     userAddress,
   ])
 
@@ -273,17 +295,18 @@ export function useBalV3RemoveStep({
   const receivedTokens = effectiveScopeMatch ? latchedResult.receivedTokens : []
 
   const validPermit = useMemo(() => {
-    if (!bptPermit || !userAddress || !targetRouter) return undefined
+    if (!oldPool || !bptPermit || !userAddress || !targetRouter) return undefined
     const matchesOwner = isSameAddress(bptPermit.approval.owner, userAddress)
     const matchesSpender = isSameAddress(bptPermit.approval.spender, targetRouter)
     const matchesToken = isSameAddress(bptPermit.approval.token, oldPool.id)
     const matchesAmount = bptPermit.approval.amount === exactBptAmountIn
 
     return matchesOwner && matchesSpender && matchesToken && matchesAmount ? bptPermit : undefined
-  }, [bptPermit, userAddress, targetRouter, oldPool.id, exactBptAmountIn])
+  }, [oldPool, bptPermit, userAddress, targetRouter, exactBptAmountIn])
 
   const txConfig = useMemo<TransactionConfig | undefined>(() => {
     if (
+      !oldPool ||
       !userAddress ||
       !targetRouter ||
       !isBalV3SupportedChain(oldPool.chainId) ||
@@ -323,21 +346,21 @@ export function useBalV3RemoveStep({
   const labels = useMemo<TransactionLabels>(
     () => ({
       init: 'Remove liquidity',
-      title: `Remove from ${oldPool.symbol}`,
-      description: `Remove liquidity from ${oldPool.name || oldPool.symbol}.`,
+      title: `Remove from ${oldPool?.symbol ?? 'pool'}`,
+      description: `Remove liquidity from ${oldPool?.name || oldPool?.symbol || 'Balancer V3 pool'}.`,
       confirming: 'Confirming remove...',
       confirmed: 'Liquidity removed!',
-      tooltip: `Remove liquidity from ${oldPool.name || oldPool.symbol}.`,
-      poolId: oldPool.id,
+      tooltip: `Remove liquidity from ${oldPool?.name || oldPool?.symbol || 'Balancer V3 pool'}.`,
+      poolId: oldPool?.id,
     }),
-    [oldPool.id, oldPool.name, oldPool.symbol]
+    [oldPool?.id, oldPool?.name, oldPool?.symbol]
   )
 
   const isSendEnabled = Boolean(
     enabled && isStepActivated && isAuthComplete && !isComplete && txConfig
   )
 
-  const handleSuccess = useCallback(() => refetchBalances?.(), [refetchBalances])
+  const handleSuccess = useCallback(() => triggerRefetchOnce(txHash), [triggerRefetchOnce, txHash])
 
   const step = useMemo<TransactionStep>(
     () => ({
@@ -373,18 +396,27 @@ export function useBalV3RemoveStep({
         }
 
         return createElement(ManagedSendTransactionButton, {
+          key: `${REMOVE_BALV3_LIQUIDITY_STEP_ID}:${scopeKey}`,
           id: REMOVE_BALV3_LIQUIDITY_STEP_ID,
           labels,
           txConfig,
           enabled: isSendEnabled,
-          onTransactionChange: setTransaction,
+          onTransactionChange: handleTransactionChange,
         })
       },
     }),
-    [labels, transaction, isComplete, handleSuccess, txConfig, isSendEnabled, enabled]
+    [
+      labels,
+      transaction,
+      isComplete,
+      handleSuccess,
+      txConfig,
+      isSendEnabled,
+      enabled,
+      scopeKey,
+      handleTransactionChange,
+    ]
   )
-
-  const txHash = transaction?.result.data?.transactionHash ?? transaction?.execution.data
 
   return {
     step,

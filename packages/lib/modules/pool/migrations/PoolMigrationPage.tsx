@@ -62,7 +62,7 @@ export function PoolMigrationPage({ id, chain, variant, fromPoolId }: PoolMigrat
               Migration route not found
             </Heading>
             <BalAlert
-              content={`No Balancer V3 migration route matches this ${PROJECT_CONFIG.projectName} pool${
+              content={`No Balancer migration route matches this ${PROJECT_CONFIG.projectName} pool${
                 fromPoolId ? ` for source pool ${fromPoolId}` : ''
               }.`}
               status="warning"

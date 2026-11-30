@@ -44,6 +44,7 @@ const {
   useSdkWalletClientMock,
   useTokenApprovalStepsMock,
   managedSendButtonOnChangeRef,
+  managedTxButtonOnChangeRef,
 } = vi.hoisted(() => ({
   usePublicClientMock: vi.fn(),
   useUserAccountMock: vi.fn(),
@@ -53,6 +54,9 @@ const {
   useSdkWalletClientMock: vi.fn(),
   useTokenApprovalStepsMock: vi.fn(),
   managedSendButtonOnChangeRef: {
+    current: undefined as ((tx: ManagedResult) => void) | undefined,
+  },
+  managedTxButtonOnChangeRef: {
     current: undefined as ((tx: ManagedResult) => void) | undefined,
   },
 }))
@@ -143,6 +147,13 @@ vi.mock(
           { type: 'button', 'data-testid': props.id },
           'Remove liquidity'
         )
+      },
+      ManagedTransactionButton: (props: {
+        id: string
+        onTransactionChange: (tx: ManagedResult) => void
+      }) => {
+        managedTxButtonOnChangeRef.current = props.onTransactionChange
+        return createElement('button', { type: 'button', 'data-testid': props.id }, 'Unstake gauge')
       },
     }
   }
@@ -1275,5 +1286,82 @@ describe('useUnstakeBalV3GaugeStep & useBalV3BptAuthStep', () => {
     expect(result.current.isComplete).toBe(true)
     expect(result.current.step.isComplete()).toBe(true)
     expect(result.current.receivedTokens).toHaveLength(2)
+
+    // Calling step.onSuccess (as useTransactionSteps does) must not double-refetch
+    await act(async () => {
+      await result.current.step.onSuccess?.()
+    })
+
+    expect(refetchBalances).toHaveBeenCalledTimes(1)
+
+    // Switching wallets must immediately clear completion, receivedTokens, and txHash
+    useUserAccountMock.mockReturnValue({
+      userAddress: OTHER_ADDRESS,
+      isConnected: true,
+      chain: { id: 1 },
+    })
+
+    rerender({ exactBptAmountIn: 5_000n })
+
+    expect(result.current.isComplete).toBe(false)
+    expect(result.current.step.isComplete()).toBe(false)
+    expect(result.current.receivedTokens).toEqual([])
+    expect(result.current.txHash).toBeUndefined()
+  })
+
+  it('deduplicates refetchBalances and resets completion on wallet switch in useUnstakeBalV3GaugeStep', async () => {
+    managedTxButtonOnChangeRef.current = undefined
+    const refetchBalances = vi.fn()
+
+    const { result, rerender } = testHook(
+      ({ staked }: { staked: bigint }) =>
+        useUnstakeBalV3GaugeStep({
+          oldPool: RETH_WAETHWETH_FAST_PATH,
+          currentStakedBalance: staked,
+          refetchBalances,
+        }),
+      { initialProps: { staked: 500n } }
+    )
+
+    render(createElement('div', null, result.current.step.renderAction()))
+    expect(managedTxButtonOnChangeRef.current).toBeDefined()
+
+    const txHash = ('0x' + '88'.repeat(32)) as `0x${string}`
+
+    act(() => {
+      managedTxButtonOnChangeRef.current?.({
+        chainId: 1,
+        simulation: { isLoading: false, isPending: false, isError: false },
+        execution: { isPending: false, isError: false, data: txHash },
+        result: {
+          isLoading: false,
+          isError: false,
+          isSuccess: true,
+          data: { transactionHash: txHash },
+        },
+        isSafeTxLoading: false,
+      } as unknown as ManagedResult)
+    })
+
+    await waitFor(() => expect(result.current.isComplete).toBe(true))
+    expect(refetchBalances).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await result.current.step.onSuccess?.()
+    })
+
+    expect(refetchBalances).toHaveBeenCalledTimes(1)
+
+    // Switch active wallet while Wallet B still has staked balance -> must not be skipped
+    useUserAccountMock.mockReturnValue({
+      userAddress: OTHER_ADDRESS,
+      isConnected: true,
+      chain: { id: 1 },
+    })
+
+    rerender({ staked: 500n })
+
+    expect(result.current.isComplete).toBe(false)
+    expect(result.current.step.isComplete()).toBe(false)
   })
 })

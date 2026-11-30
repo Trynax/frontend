@@ -11,207 +11,316 @@ import {
 import { isTransactionSuccess } from '@repo/lib/modules/transactions/transaction-steps/transaction.helper'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { ManagedTransactionInput } from '@repo/lib/modules/web3/contracts/useManagedTransaction'
+import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Address } from 'viem'
+import { isBalV2SupportedChain } from '../balv2.constants'
 import { isBalV3SupportedChain } from '../balv3.constants'
-import { SourceBalV3PoolInfo } from '../getPoolMigrations'
+import { getSourcePoolGaugeAddresses, SourceMigrationPoolInfo } from '../getPoolMigrations'
+import { GaugeStakedBalance } from '../useBalV3MigratablePositions'
 
 export const UNSTAKE_BALV3_GAUGE_STEP_ID = 'unstake-balv3-gauge'
 
 export type UseUnstakeBalV3GaugeStepParams = {
-  oldPool: SourceBalV3PoolInfo
+  oldPool: SourceMigrationPoolInfo
   currentStakedBalance: bigint
+  currentGaugeBalances?: GaugeStakedBalance[]
   refetchBalances: () => Promise<unknown> | void
   enabled?: boolean
 }
 
 export type UseUnstakeBalV3GaugeStepResult = {
   step: TransactionStep
+  steps: TransactionStep[]
   hadStakedBalance: boolean
   stakedBptBalance: bigint
+  isComplete: boolean
 }
 
 type LatchedGaugeState = {
   poolKey: string
-  hadStakedBalance: boolean
-  stakedBptBalance: bigint
+  gauges: GaugeStakedBalance[]
+}
+
+function resolveCurrentGaugeBalances(
+  oldPool: SourceMigrationPoolInfo,
+  currentStakedBalance: bigint,
+  currentGaugeBalances?: GaugeStakedBalance[]
+): GaugeStakedBalance[] {
+  if (currentGaugeBalances && currentGaugeBalances.length > 0) {
+    return currentGaugeBalances.filter(entry => entry.balance > 0n)
+  }
+
+  const configuredGauges = getSourcePoolGaugeAddresses(oldPool)
+
+  if (configuredGauges.length > 0 && currentStakedBalance > 0n) {
+    return [{ gaugeAddress: configuredGauges[0]!, balance: currentStakedBalance }]
+  }
+
+  return []
 }
 
 /**
- * Conditional Step 0: unstakes the user's staked BPT from the source Balancer V3 LiquidityGauge
- * via `withdraw(uint256)`. Latches `hadStakedBalance` and `stakedBptBalance` so the step stays
- * mounted in the step tracker after gauge balance drops to `0n`.
+ * Conditional Step 0: unstakes the user's staked BPT from source Balancer V2 or V3 LiquidityGauge(s)
+ * via `withdraw(uint256)`. Latches initially non-zero gauges so step indices remain stable after
+ * gauge balances drop to `0n`.
  */
 export function useUnstakeBalV3GaugeStep({
   oldPool,
   currentStakedBalance,
+  currentGaugeBalances,
   refetchBalances,
   enabled = true,
 }: UseUnstakeBalV3GaugeStepParams): UseUnstakeBalV3GaugeStepResult {
   const { userAddress } = useUserAccount()
-  const [transaction, setTransaction] = useState<ManagedResult | undefined>()
 
-  const poolKey = `${oldPool.chainId}:${oldPool.id}:${oldPool.gaugeAddress ?? ''}:${userAddress ?? ''}`
-  const hasInitialStake = Boolean(oldPool.gaugeAddress) && currentStakedBalance > 0n
+  const configuredGauges = useMemo(() => getSourcePoolGaugeAddresses(oldPool), [oldPool])
+
+  const poolKey = `${oldPool.protocol}:${oldPool.chainId}:${oldPool.id}:${configuredGauges.join(',')}:${userAddress ?? ''}`
+
+  const [scopedTransactionsByGauge, setScopedTransactionsByGauge] = useState<{
+    poolKey: string
+    transactions: Record<string, ManagedResult | undefined>
+  }>({
+    poolKey,
+    transactions: {},
+  })
+
+  const transactionsByGauge = useMemo(
+    () =>
+      scopedTransactionsByGauge.poolKey === poolKey ? scopedTransactionsByGauge.transactions : {},
+    [scopedTransactionsByGauge, poolKey]
+  )
+
+  const resolvedCurrentGauges = useMemo(
+    () => resolveCurrentGaugeBalances(oldPool, currentStakedBalance, currentGaugeBalances),
+    [oldPool, currentStakedBalance, currentGaugeBalances]
+  )
 
   const [latchedState, setLatchedState] = useState<LatchedGaugeState>(() => ({
     poolKey,
-    hadStakedBalance: hasInitialStake,
-    stakedBptBalance: hasInitialStake ? currentStakedBalance : 0n,
+    gauges: resolvedCurrentGauges,
   }))
 
-  const handledTxRef = useRef<string | undefined>(undefined)
+  const handledTxKeysRef = useRef<Set<string>>(new Set())
 
-  const isTxSuccess = isTransactionSuccess(transaction)
+  useEffect(() => {
+    handledTxKeysRef.current.clear()
+
+    setScopedTransactionsByGauge(prev =>
+      prev.poolKey === poolKey ? prev : { poolKey, transactions: {} }
+    )
+  }, [poolKey])
 
   useEffect(() => {
     setLatchedState(prev => {
       if (prev.poolKey !== poolKey) {
-        handledTxRef.current = undefined
-        const hasStake = Boolean(oldPool.gaugeAddress) && currentStakedBalance > 0n
         return {
           poolKey,
-          hadStakedBalance: hasStake,
-          stakedBptBalance: hasStake ? currentStakedBalance : 0n,
+          gauges: resolvedCurrentGauges,
         }
       }
 
-      if (oldPool.gaugeAddress && currentStakedBalance > 0n && !isTxSuccess) {
-        if (prev.hadStakedBalance && prev.stakedBptBalance === currentStakedBalance) {
-          return prev
-        }
+      if (resolvedCurrentGauges.length === 0) return prev
 
-        return {
-          poolKey,
-          hadStakedBalance: true,
-          stakedBptBalance: currentStakedBalance,
+      let changed = false
+      const nextGauges = [...prev.gauges]
+
+      for (const live of resolvedCurrentGauges) {
+        const key = live.gaugeAddress.toLowerCase()
+        const txSucceeded = isTransactionSuccess(transactionsByGauge[key])
+        if (txSucceeded) continue
+
+        const existingIndex = nextGauges.findIndex(item =>
+          isSameAddress(item.gaugeAddress, live.gaugeAddress)
+        )
+
+        if (existingIndex === -1) {
+          nextGauges.push(live)
+          changed = true
+        } else if (nextGauges[existingIndex]!.balance !== live.balance) {
+          nextGauges[existingIndex] = live
+          changed = true
         }
       }
 
-      return prev
+      return changed ? { poolKey, gauges: nextGauges } : prev
     })
-  }, [poolKey, oldPool.gaugeAddress, currentStakedBalance, isTxSuccess])
+  }, [poolKey, resolvedCurrentGauges, transactionsByGauge])
 
   useEffect(() => {
     if (latchedState.poolKey !== poolKey) return
-    if (!isTxSuccess) return
 
-    const txKey =
-      transaction?.result.data?.transactionHash ?? transaction?.execution.data ?? 'confirmed'
+    let shouldRefetch = false
 
-    if (handledTxRef.current === txKey) return
+    for (const [gaugeKey, tx] of Object.entries(transactionsByGauge)) {
+      if (!isTransactionSuccess(tx)) continue
 
-    handledTxRef.current = txKey
-    void refetchBalances()
-  }, [
-    isTxSuccess,
-    latchedState.poolKey,
-    poolKey,
-    refetchBalances,
-    transaction?.execution.data,
-    transaction?.result.data?.transactionHash,
-  ])
+      const txHashKey = `${poolKey}:${gaugeKey}:${tx?.result.data?.transactionHash ?? tx?.execution.data ?? 'confirmed'}`
+      if (handledTxKeysRef.current.has(txHashKey)) continue
 
-  const effectiveLatchedState =
-    latchedState.poolKey === poolKey
-      ? latchedState
-      : {
-          poolKey,
-          hadStakedBalance: Boolean(oldPool.gaugeAddress) && currentStakedBalance > 0n,
-          stakedBptBalance:
-            Boolean(oldPool.gaugeAddress) && currentStakedBalance > 0n ? currentStakedBalance : 0n,
-        }
+      handledTxKeysRef.current.add(txHashKey)
+      shouldRefetch = true
+    }
 
-  const labels: TransactionLabels = useMemo(
-    () => ({
-      init: `Unstake ${oldPool.symbol}`,
-      title: `Unstake ${oldPool.symbol}`,
-      description: `Unstake ${oldPool.name || oldPool.symbol} LP tokens from gauge.`,
-      confirming: 'Confirming unstake...',
-      confirmed: 'Unstaked from gauge!',
-      tooltip: `Unstake ${oldPool.symbol} LP tokens from the Balancer V3 gauge before migrating.`,
-      poolId: oldPool.id,
-    }),
-    [oldPool.id, oldPool.name, oldPool.symbol]
+    if (shouldRefetch) {
+      void refetchBalances()
+    }
+  }, [latchedState.poolKey, poolKey, transactionsByGauge, refetchBalances])
+
+  const effectiveGauges =
+    latchedState.poolKey === poolKey ? latchedState.gauges : resolvedCurrentGauges
+
+  const isSupportedChain =
+    oldPool.protocol === 2
+      ? isBalV2SupportedChain(oldPool.chainId)
+      : isBalV3SupportedChain(oldPool.chainId)
+
+  const triggerGaugeRefetchOnce = useCallback(
+    (gaugeKey: string, txKeySuffix?: string) => {
+      const txHashKey = `${poolKey}:${gaugeKey}:${txKeySuffix ?? 'confirmed'}`
+      if (handledTxKeysRef.current.has(txHashKey)) return
+
+      handledTxKeysRef.current.add(txHashKey)
+      return refetchBalances()
+    },
+    [poolKey, refetchBalances]
   )
 
-  const isSupportedChain = isBalV3SupportedChain(oldPool.chainId)
+  const buildStepForGauge = useCallback(
+    (gaugeAddress: Address, latchedBalance: bigint, index: number): TransactionStep => {
+      const gaugeKey = gaugeAddress.toLowerCase()
+      const transaction = transactionsByGauge[gaugeKey]
+      const isTxSuccess = isTransactionSuccess(transaction)
+      const txHash = transaction?.result.data?.transactionHash ?? transaction?.execution.data
 
-  const isTxEnabled = Boolean(
-    enabled &&
-    isSupportedChain &&
-    oldPool.gaugeAddress &&
-    userAddress &&
-    effectiveLatchedState.stakedBptBalance > 0n &&
-    currentStakedBalance > 0n &&
-    !isTxSuccess
-  )
+      const liveBalance =
+        resolvedCurrentGauges.find(item => isSameAddress(item.gaugeAddress, gaugeAddress))
+          ?.balance ?? 0n
 
-  const txInput: ManagedTransactionInput = useMemo(
-    () => ({
-      contractAddress: oldPool.gaugeAddress ?? '',
-      contractId: 'balancer.LiquidityGauge',
-      functionName: 'withdraw',
-      labels,
-      chainId: oldPool.chainId as SupportedChainId,
-      args: [effectiveLatchedState.stakedBptBalance],
-      enabled: isTxEnabled,
-      onTransactionChange: setTransaction,
-    }),
+      const stepId =
+        index === 0 ? UNSTAKE_BALV3_GAUGE_STEP_ID : `${UNSTAKE_BALV3_GAUGE_STEP_ID}-${index}`
+
+      const labels: TransactionLabels = {
+        init: `Unstake ${oldPool.symbol}`,
+        title: `Unstake ${oldPool.symbol}`,
+        description: `Unstake ${oldPool.name || oldPool.symbol} LP tokens from gauge.`,
+        confirming: 'Confirming unstake...',
+        confirmed: 'Unstaked from gauge!',
+        tooltip: `Unstake ${oldPool.symbol} LP tokens from the Balancer V${oldPool.protocol} gauge before migrating.`,
+        poolId: oldPool.id,
+      }
+
+      const isTxEnabled = Boolean(
+        enabled &&
+        isSupportedChain &&
+        userAddress &&
+        latchedBalance > 0n &&
+        liveBalance > 0n &&
+        !isTxSuccess
+      )
+
+      const txInput: ManagedTransactionInput = {
+        contractAddress: gaugeAddress,
+        contractId: 'balancer.LiquidityGauge',
+        functionName: 'withdraw',
+        labels,
+        chainId: oldPool.chainId as SupportedChainId,
+        args: [latchedBalance],
+        enabled: isTxEnabled,
+        onTransactionChange: nextTx =>
+          setScopedTransactionsByGauge(prev => ({
+            poolKey,
+            transactions:
+              prev.poolKey === poolKey
+                ? { ...prev.transactions, [gaugeKey]: nextTx }
+                : { [gaugeKey]: nextTx },
+          })),
+      }
+
+      return {
+        id: stepId,
+        stepType: 'unstake',
+        labels,
+        details: {
+          gasless: false,
+          type: 'Gas transaction',
+        },
+        transaction,
+        isComplete: () => liveBalance === 0n || isTxSuccess,
+        onSuccess: () => triggerGaugeRefetchOnce(gaugeKey, txHash),
+        renderAction: () => {
+          if (!enabled && !isTxSuccess) {
+            return createElement(
+              Button,
+              {
+                isDisabled: true,
+                size: 'lg',
+                variant: 'primary',
+                w: 'full',
+                width: 'full',
+              },
+              labels.init
+            )
+          }
+
+          return createElement(ManagedTransactionButton, {
+            key: `${stepId}:${poolKey}`,
+            id: stepId,
+            ...txInput,
+          })
+        },
+      }
+    },
     [
-      oldPool.gaugeAddress,
+      transactionsByGauge,
+      resolvedCurrentGauges,
+      oldPool.symbol,
+      oldPool.name,
+      oldPool.protocol,
+      oldPool.id,
       oldPool.chainId,
-      labels,
-      effectiveLatchedState.stakedBptBalance,
-      isTxEnabled,
+      enabled,
+      isSupportedChain,
+      userAddress,
+      poolKey,
+      triggerGaugeRefetchOnce,
     ]
   )
 
-  const handleSuccess = useCallback(() => refetchBalances(), [refetchBalances])
-
-  const isComplete = useCallback(
-    () => currentStakedBalance === 0n || isTxSuccess,
-    [currentStakedBalance, isTxSuccess]
+  const steps = useMemo<TransactionStep[]>(
+    () =>
+      effectiveGauges.map((entry, index) =>
+        buildStepForGauge(entry.gaugeAddress, entry.balance, index)
+      ),
+    [effectiveGauges, buildStepForGauge]
   )
 
-  const step = useMemo<TransactionStep>(
-    () => ({
-      id: UNSTAKE_BALV3_GAUGE_STEP_ID,
-      stepType: 'unstake',
-      labels,
-      details: {
-        gasless: false,
-        type: 'Gas transaction',
-      },
-      transaction,
-      isComplete,
-      onSuccess: handleSuccess,
-      renderAction: () => {
-        if (!enabled && !isTxSuccess) {
-          return createElement(
-            Button,
-            {
-              isDisabled: true,
-              size: 'lg',
-              variant: 'primary',
-              w: 'full',
-              width: 'full',
-            },
-            labels.init
-          )
-        }
-
-        return createElement(ManagedTransactionButton, {
-          id: UNSTAKE_BALV3_GAUGE_STEP_ID,
-          ...txInput,
-        })
-      },
-    }),
-    [labels, transaction, isComplete, handleSuccess, txInput, enabled, isTxSuccess]
+  // Preserve single `step` return for callers expecting one step (falls back to first configured gauge)
+  const fallbackStep = useMemo<TransactionStep>(
+    () =>
+      steps[0] ??
+      buildStepForGauge(
+        configuredGauges[0] ?? ('0x0000000000000000000000000000000000000000' as Address),
+        0n,
+        0
+      ),
+    [steps, buildStepForGauge, configuredGauges]
   )
+
+  const stakedBptBalance = useMemo(
+    () => effectiveGauges.reduce((sum, item) => sum + item.balance, 0n),
+    [effectiveGauges]
+  )
+
+  const hadStakedBalance = effectiveGauges.length > 0 && stakedBptBalance > 0n
+  const isComplete = !hadStakedBalance || steps.every(step => step.isComplete())
 
   return {
-    step,
-    hadStakedBalance: effectiveLatchedState.hadStakedBalance,
-    stakedBptBalance: effectiveLatchedState.stakedBptBalance,
+    step: fallbackStep,
+    steps,
+    hadStakedBalance,
+    stakedBptBalance,
+    isComplete,
   }
 }
