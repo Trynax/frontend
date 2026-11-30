@@ -74,7 +74,15 @@ export function ConfigureTokenRateProvider({
       rateProvider = '' // to be updated by user input
     }
 
-    updatePoolToken(tokenIndex, { rateProvider, paysYieldFees })
+    const updatedTokens = poolCreationForm
+      .getValues('poolTokens')
+      .map((poolToken, idx) =>
+        idx === tokenIndex
+          ? { ...poolToken, rateProvider, paysYieldFees, amount: '' }
+          : { ...poolToken, amount: '' }
+      )
+
+    poolCreationForm.setValue('poolTokens', updatedTokens)
 
     // must trigger validation for text input since radio not kept in form state (instead we infer value for radio above)
     // Only trigger if token still exists
@@ -163,9 +171,18 @@ function CustomRateProviderInput({
   const { updatePoolToken, poolCreationForm } = usePoolCreationForm()
   const rateProviderErrors = errors.poolTokens?.[tokenIndex]?.rateProvider
 
+  const clearSeedAmounts = () => {
+    const tokens = poolCreationForm.getValues('poolTokens')
+
+    tokens.forEach((poolToken, idx) => {
+      if (poolToken.amount) poolCreationForm.setValue(`poolTokens.${idx}.amount`, '')
+    })
+  }
+
   async function paste() {
     const clipboardText = await navigator.clipboard.readText()
     updatePoolToken(tokenIndex, { rateProvider: clipboardText as Address })
+    clearSeedAmounts()
     poolCreationForm.trigger(`poolTokens.${tokenIndex}.rateProvider`)
   }
 
@@ -207,7 +224,10 @@ function CustomRateProviderInput({
               error={rateProviderErrors?.message}
               isInvalid={!!rateProviderErrors}
               label={`Rate Provider address (on ${chainName})`}
-              onChange={e => field.onChange(e.target.value)}
+              onChange={e => {
+                field.onChange(e.target.value)
+                clearSeedAmounts()
+              }}
               pasteFn={paste}
               placeholder="0xba100000625a3754423978a60c9317c58a424e3D"
               tooltip="The contract you enter must have a function named getRate"

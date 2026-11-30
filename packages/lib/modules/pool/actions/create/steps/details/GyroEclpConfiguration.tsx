@@ -83,7 +83,7 @@ function EclpParamInputs() {
     name: ['alpha', 'beta', 'peakPrice', 'lambda'],
   })
 
-  const { rateTokenA, rateTokenB, isRateLoading } = usePoolSpotPriceWithoutRate()
+  const { rateTokenA, rateTokenB, isRateLoading, isRateError } = usePoolSpotPriceWithoutRate()
 
   const parsedTokenRates = useMemo(
     () => [parseRateTo18(rateTokenA), parseRateTo18(rateTokenB)] as const,
@@ -94,16 +94,16 @@ function EclpParamInputs() {
     poolTokens,
     network,
     isGyroEllipticPool(poolType),
-    isRateLoading ? null : parsedTokenRates
+    isRateLoading || isRateError ? null : parsedTokenRates
   )
 
   const { multiplier: marketMultiplier, hasRateAdjustment } = useMemo(() => {
-    if (isRateLoading || !unwrapRates) {
+    if (isRateLoading || isRateError || !unwrapRates) {
       return { multiplier: bn(1), hasRateAdjustment: false }
     }
 
     return calculateMarketRateMultiplier(parsedTokenRates, unwrapRates)
-  }, [isRateLoading, parsedTokenRates, unwrapRates])
+  }, [isRateLoading, isRateError, parsedTokenRates, unwrapRates])
 
   const tokenPricePair = poolTokens
     .map(token => token.data?.symbol)
@@ -143,7 +143,7 @@ function EclpParamInputs() {
       eclpConfigForm.setValue('alpha', suggestedEclpConfig.alpha, { shouldValidate: true })
     },
     validate: (value: number) => {
-      if (value < 0) return 'Lower bound price must be greater than 0'
+      if (value <= 0) return 'Lower bound price must be greater than 0'
 
       if (value >= Number(peakPrice)) {
         return 'Lower bound price must be less than peak price'
@@ -168,7 +168,7 @@ function EclpParamInputs() {
       eclpConfigForm.setValue('peakPrice', suggestedEclpConfig.peakPrice, { shouldValidate: true })
     },
     validate: (value: number) => {
-      if (value < 0) return 'Peak price must be greater than 0'
+      if (value <= 0) return 'Peak price must be greater than 0'
       if (value <= Number(alpha)) return 'Peak price must be greater than lower bound price'
       if (value >= Number(beta)) return 'Peak price must be less than upper bound price'
       return true
@@ -186,7 +186,7 @@ function EclpParamInputs() {
       eclpConfigForm.setValue('beta', suggestedEclpConfig.beta, { shouldValidate: true })
     },
     validate: (value: number) => {
-      if (value < 0) return 'Upper bound price must be greater than 0'
+      if (value <= 0) return 'Upper bound price must be greater than 0'
 
       if (value <= Number(alpha)) {
         return 'Upper bound price must be greater than lower bound price'
