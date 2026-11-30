@@ -8,6 +8,7 @@ import {
 } from '@frontier-fi/sdk'
 import { Address, zeroAddress } from 'viem'
 import { useWatch } from 'react-hook-form'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { getNetworkConfig } from '@repo/lib/config/app.config'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { isBnParseable, parseAmount } from '@repo/lib/shared/utils/numbers'
@@ -53,7 +54,7 @@ export function formatEclpValidationError(error: unknown): string {
     rawMessage.includes('Invariant denominator must be > 0') ||
     rawMessage.includes('mulDenominator must be >=')
   ) {
-    return 'Price range is too narrow or stretching factor is incompatible with on-chain numerical precision. Widen the price range or adjust λ.'
+    return 'Stretching factor (λ) is too low for this price range and scale to meet on-chain numerical precision. Increase λ (especially for pairs priced far from 1) or widen the price range.'
   }
 
   if (
@@ -185,6 +186,30 @@ export function validateEclpParams({
   }
 }
 
+export function resolveEclpTokenAddresses(
+  network: AppChain | undefined,
+  rawToken0Address: Address | undefined,
+  rawToken1Address: Address | undefined
+): { token0Address: Address | undefined; token1Address: Address | undefined } {
+  if (!network || (!rawToken0Address && !rawToken1Address)) {
+    return { token0Address: rawToken0Address, token1Address: rawToken1Address }
+  }
+
+  const { tokens } = getNetworkConfig(network)
+  const nativeAsset = tokens.nativeAsset.address
+  const wNativeAsset = tokens.addresses.wNativeAsset
+
+  const resolveAddress = (address: Address | undefined): Address | undefined => {
+    if (!address) return undefined
+    return isSameAddress(address, nativeAsset) ? wNativeAsset : address
+  }
+
+  return {
+    token0Address: resolveAddress(rawToken0Address),
+    token1Address: resolveAddress(rawToken1Address),
+  }
+}
+
 export function useValidateEclpParams() {
   const { eclpConfigForm, poolCreationForm } = usePoolCreationForm()
 
@@ -201,25 +226,10 @@ export function useValidateEclpParams() {
   const rawToken0Address = poolTokens?.[0]?.address
   const rawToken1Address = poolTokens?.[1]?.address
 
-  const { token0Address, token1Address } = useMemo(() => {
-    if (!network || (!rawToken0Address && !rawToken1Address)) {
-      return { token0Address: rawToken0Address, token1Address: rawToken1Address }
-    }
-
-    const { tokens } = getNetworkConfig(network)
-    const nativeAsset = tokens.nativeAsset.address
-    const wNativeAsset = tokens.addresses.wNativeAsset
-
-    const resolveAddress = (address: Address | undefined): Address | undefined => {
-      if (!address) return undefined
-      return isSameAddress(address, nativeAsset) ? wNativeAsset : address
-    }
-
-    return {
-      token0Address: resolveAddress(rawToken0Address),
-      token1Address: resolveAddress(rawToken1Address),
-    }
-  }, [network, rawToken0Address, rawToken1Address])
+  const { token0Address, token1Address } = useMemo(
+    () => resolveEclpTokenAddresses(network, rawToken0Address, rawToken1Address),
+    [network, rawToken0Address, rawToken1Address]
+  )
 
   const { errorMessage, warningMessage } = useMemo(() => {
     if (poolType !== PoolType.GyroE) {

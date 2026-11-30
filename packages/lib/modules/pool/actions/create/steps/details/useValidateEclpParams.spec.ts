@@ -132,7 +132,7 @@ describe('useValidateEclpParams', () => {
     expect(tooHigh.errorMessage).toBe('Stretching factor (λ) must be between 1 and 100,000,000.')
   })
 
-  test('rejects bounds that fail the invariant denominator check with friendly copy', () => {
+  test('rejects bounds that fail the invariant denominator check with directional lambda copy', () => {
     mockEclpValues = {
       alpha: '0.999999',
       beta: '1.000001',
@@ -142,8 +142,30 @@ describe('useValidateEclpParams', () => {
 
     const { result } = renderHook(() => useValidateEclpParams())
     expect(result.current.isEclpParamsValid).toBe(false)
+    expect(result.current.errorMessage).toContain('Increase λ')
     expect(result.current.errorMessage).toContain('on-chain numerical precision')
     expect(result.current.warningMessage).toBeNull()
+
+    // WBTC/USDC (~100,000) fails at default ±10% with λ = 100 and passes at λ = 1,000
+    mockEclpValues = {
+      alpha: '90000',
+      beta: '110000',
+      peakPrice: '100000',
+      lambda: '100',
+    }
+
+    const highPriceFail = renderHook(() => useValidateEclpParams()).result.current
+    expect(highPriceFail.isEclpParamsValid).toBe(false)
+    expect(highPriceFail.errorMessage).toContain('Increase λ')
+
+    mockEclpValues = {
+      ...mockEclpValues,
+      lambda: '1000',
+    }
+
+    const highPricePass = renderHook(() => useValidateEclpParams()).result.current
+    expect(highPricePass.isEclpParamsValid).toBe(true)
+    expect(highPricePass.errorMessage).toBeNull()
   })
 
   test('rejects bounds that collapse on inversion when token order is reversed', () => {
