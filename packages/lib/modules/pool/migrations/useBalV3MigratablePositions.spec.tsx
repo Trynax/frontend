@@ -15,6 +15,7 @@ import {
   parseCompactMigrationItem,
   parseCompactPoolRef,
   PoolMigration,
+  resetPoolMigrationsCacheForTests,
 } from './getPoolMigrations'
 import { PoolMigrationsProvider, usePoolMigrations } from './PoolMigrationsProvider'
 import {
@@ -1342,6 +1343,320 @@ describe('getPoolMigrations', () => {
     expect(baseSignalAborted).toBe(true)
     expect(migrations).toHaveLength(1)
     expect(migrations[0]?.old.id).toBe(fastMainnetPool)
+  })
+
+  it('redacts DRPC_API_KEY from structured server error logs when on-chain hydration fails', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const secretKey = 'drpc-secret-test-key-998877'
+    vi.stubEnv('DRPC_API_KEY', secretKey)
+    vi.stubEnv('NEXT_PUBLIC_MIGRATIONS_FALLBACK', 'false')
+
+    const poolId = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+
+    const getClient = (): OnChainMulticallClient => ({
+      multicall: () =>
+        Promise.reject(
+          new Error(
+            `HTTP request failed. URL: https://lb.drpc.org/ogrpc?network=ethereum&dkey=${secretKey}`
+          )
+        ),
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${poolId}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () => HttpResponse.json({ data: { poolGetPools: [] } }))
+    )
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    try {
+      const migrations = await getPoolMigrations({ getClient })
+      expect(migrations).toEqual([])
+      expect(errorSpy).toHaveBeenCalled()
+
+      const loggedOutput = errorSpy.mock.calls.map(args => args.join(' ')).join('\n')
+      expect(loggedOutput).toContain('[REDACTED]')
+      expect(loggedOutput).not.toContain(secretKey)
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('caches empty/fallback results briefly during outages so repeated requests do not stall', async () => {
+    vi.stubEnv('NEXT_PUBLIC_MIGRATIONS_FALLBACK', 'false')
+    resetPoolMigrationsCacheForTests()
+
+    let metadataFetchCount = 0
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () => {
+        metadataFetchCount += 1
+        return HttpResponse.json({ error: 'upstream outage' }, { status: 503 })
+      })
+    )
+
+    try {
+      const first = await getPoolMigrations({ enableCacheInTests: true })
+      const second = await getPoolMigrations({ enableCacheInTests: true })
+
+      expect(first).toEqual([])
+      expect(second).toEqual([])
+      expect(metadataFetchCount).toBe(1)
+    } finally {
+      resetPoolMigrationsCacheForTests()
+    }
+  })
+
+  it('drops source pools when token decimals() fails instead of fabricating 18 decimals', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const brokenPool = '0x1111111111111111111111111111111111111111'
+    const healthyPool = '0x2222222222222222222222222222222222222222'
+    const usdc = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+    const weth = '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2'
+    const dai = '0x6b175474e89094c44da98b954eedeac495271d0f'
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('rpc failure') })
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+
+        if (address === brokenPool && functionName === 'name') return ok('Broken USDC/WETH')
+        if (address === brokenPool && functionName === 'symbol') return ok('BROKEN')
+        if (address === healthyPool && functionName === 'name') return ok('Healthy DAI/WETH')
+        if (address === healthyPool && functionName === 'symbol') return ok('HEALTHY')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === brokenPool) {
+          return ok([[usdc, weth], [], [], []])
+        }
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === healthyPool) {
+          return ok([[dai, weth], [], [], []])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(zeroAddr)
+
+        if (functionName === 'symbol') {
+          if (address === usdc) return ok('USDC')
+          if (address === weth) return ok('WETH')
+          if (address === dai) return ok('DAI')
+        }
+
+        if (functionName === 'decimals') {
+          if (address === usdc) return fail()
+          if (address === weth) return ok(18)
+          if (address === dai) return ok(18)
+        }
+
+        return fail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${brokenPool}`,
+            new: 'ethereum/v3/0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          },
+          {
+            old: `ethereum/v3/${healthyPool}`,
+            new: 'ethereum/v3/0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: usdc,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: weth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: dai,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: weth,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const migrations = await getPoolMigrations({ getClient })
+      expect(migrations).toHaveLength(1)
+      expect(migrations[0]?.old.id).toBe(healthyPool)
+    } finally {
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('drops non-recovery V2 ComposableStable V1 pools lacking getActualSupply while keeping V2+ pools', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const csV1Pool = '0x3333333333333333333333333333333333333333'
+    const csV1PoolId = `${csV1Pool}000000000000000000000001`
+    const csV2Pool = '0x4444444444444444444444444444444444444444'
+    const csV2PoolId = `${csV2Pool}000000000000000000000002`
+    const usdc = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+    const dai = '0x6b175474e89094c44da98b954eedeac495271d0f'
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('revert') })
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        if (address === csV1Pool) {
+          if (functionName === 'name') return ok('Legacy CS V1')
+          if (functionName === 'symbol') return ok('CS-V1')
+          if (functionName === 'getPoolId') return ok(csV1PoolId)
+          if (functionName === 'getPausedState') return ok([false, 0n, 0n])
+          if (functionName === 'inRecoveryMode') return ok(false)
+          if (functionName === 'getActualSupply') return fail()
+        }
+
+        if (address === csV2Pool) {
+          if (functionName === 'name') return ok('Modern CS V5')
+          if (functionName === 'symbol') return ok('CS-V5')
+          if (functionName === 'getPoolId') return ok(csV2PoolId)
+          if (functionName === 'getPausedState') return ok([false, 0n, 0n])
+          if (functionName === 'inRecoveryMode') return ok(false)
+          if (functionName === 'getActualSupply') return ok(1_000_000n)
+        }
+
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+
+        if (functionName === 'getPoolTokens') {
+          const pid = String(args?.[0] ?? '').toLowerCase()
+          if (pid === csV1PoolId) return ok([[csV1Pool, usdc, dai], [100n, 200n, 300n], 1n])
+          if (pid === csV2PoolId) return ok([[csV2Pool, usdc, dai], [100n, 200n, 300n], 1n])
+        }
+
+        if (functionName === 'symbol') {
+          if (address === usdc) return ok('USDC')
+          if (address === dai) return ok('DAI')
+        }
+
+        if (functionName === 'decimals') {
+          if (address === usdc) return ok(6)
+          if (address === dai) return ok(18)
+        }
+
+        return fail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v2/${csV1Pool}`,
+            new: 'ethereum/v3/0xcccccccccccccccccccccccccccccccccccccccc',
+          },
+          {
+            old: `ethereum/v2/${csV2Pool}`,
+            new: 'ethereum/v3/0xdddddddddddddddddddddddddddddddddddddddd',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0xcccccccccccccccccccccccccccccccccccccccc',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: usdc,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: dai,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xdddddddddddddddddddddddddddddddddddddddd',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: usdc,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: dai,
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      const migrations = await getPoolMigrations({ getClient })
+      expect(migrations).toHaveLength(1)
+      expect(migrations[0]?.old.id).toBe(csV2Pool)
+    } finally {
+      warnSpy.mockRestore()
+    }
   })
 })
 

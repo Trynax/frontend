@@ -596,6 +596,76 @@ describe('buildBalV2RemoveCallData & useBalV2RemoveStep', () => {
     ])
 
     expect(refetchBalances).toHaveBeenCalledTimes(1)
+
+    // Calling step.onSuccess (as useTransactionSteps does) must not trigger a duplicate refetch
+    await act(async () => {
+      await result.current.step.onSuccess?.()
+    })
+
+    expect(refetchBalances).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets completion, receipt tokens, and txHash immediately when switching wallets', async () => {
+    const walletB = '0x2222222222222222222222222222222222222222' as Address
+    const refetchBalances = vi.fn()
+    const userData = buildBalV2ExitUserData('standardProportional', 1_000_000_000_000_000_000n)
+    const outputTokens = getBalV2ExpectedOutputTokens(V2_WEIGHTED_POOL)
+
+    const { result, rerender } = testHook(() =>
+      useBalV2RemoveStep({
+        oldPool: V2_WEIGHTED_POOL,
+        vaultAssets: V2_WEIGHTED_POOL.vaultAssets,
+        vaultMinAmountsOut: [900_000_000n, 450_000_000_000_000_000n],
+        userData,
+        outputTokens,
+        exactBptAmountIn: 1_000_000_000_000_000_000n,
+        refetchBalances,
+        enabled: true,
+      })
+    )
+
+    render(createElement('div', null, result.current.step.renderAction()))
+    const btnProps = managedSendPropsById.get(REMOVE_BALV2_LIQUIDITY_STEP_ID)
+    const txHash = ('0x' + '77'.repeat(32)) as `0x${string}`
+    const vault = BALANCER_V2_CONTRACTS[1].vault
+
+    act(() => {
+      btnProps?.onTransactionChange({
+        chainId: 1,
+        simulation: { isLoading: false, isPending: false, isError: false },
+        execution: { isPending: false, isError: false, data: txHash },
+        result: {
+          isLoading: false,
+          isError: false,
+          isSuccess: true,
+          data: {
+            transactionHash: txHash,
+            logs: [
+              makeTransferLog(USDC, vault, USER_ADDRESS, 1_000_000_000n),
+              makeTransferLog(WETH, vault, USER_ADDRESS, 500_000_000_000_000_000n),
+            ],
+          },
+        },
+        isSafeTxLoading: false,
+      } as unknown as ManagedResult)
+    })
+
+    await waitFor(() => expect(result.current.isComplete).toBe(true))
+    expect(result.current.txHash).toBe(txHash)
+    expect(result.current.receivedTokens).toHaveLength(2)
+
+    // Switch active wallet to Wallet B -> step must not stay complete from Wallet A's tx
+    useUserAccountMock.mockReturnValue({
+      userAddress: walletB,
+      isConnected: true,
+    })
+
+    rerender()
+
+    expect(result.current.isComplete).toBe(false)
+    expect(result.current.step.isComplete()).toBe(false)
+    expect(result.current.receivedTokens).toEqual([])
+    expect(result.current.txHash).toBeUndefined()
   })
 })
 
@@ -742,6 +812,28 @@ describe('useUnstakeAaveStakeTokenSteps', () => {
 
     expect(result.current.steps[0]?.isComplete()).toBe(true)
     expect(result.current.steps[1]?.isComplete()).toBe(true)
+
+    // Calling step.onSuccess on both steps (as useTransactionSteps does) must not double-refetch
+    await act(async () => {
+      await result.current.steps[0]?.onSuccess?.()
+      await result.current.steps[1]?.onSuccess?.()
+    })
+
+    expect(refetchBalances).toHaveBeenCalledTimes(2)
+
+    // Switching wallets must immediately clear Wallet A's cooldown & redeem completion
+    const walletB = '0x2222222222222222222222222222222222222222' as Address
+
+    useUserAccountMock.mockReturnValue({
+      userAddress: walletB,
+      isConnected: true,
+    })
+
+    rerender({ stake: aaveStake })
+
+    expect(result.current.isComplete).toBe(false)
+    expect(result.current.steps[0]?.isComplete()).toBe(false)
+    expect(result.current.steps[1]?.isComplete()).toBe(false)
   })
 
   it('omits cooldown step when wallet already has an active cooldown window', () => {

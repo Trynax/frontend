@@ -5,6 +5,7 @@ import { balancerV2VaultAbi } from '@repo/lib/modules/web3/contracts/abi/generat
 import { AppChain, GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { abbreviateAddress, isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { drpcUrlByChainId } from '@repo/lib/shared/utils/rpc'
+import { logServerEvent, stripServerSecrets } from '@repo/lib/shared/utils/server-log'
 import { mins } from '@repo/lib/shared/utils/time'
 import {
   Address,
@@ -34,6 +35,7 @@ const RPC_REQUEST_TIMEOUT_MS = 3_500
 export const HYDRATION_DEADLINE_MS = 8_000
 const MIGRATIONS_CACHE_TTL_MS = mins(5).toMs()
 const PARTIAL_MIGRATIONS_CACHE_TTL_MS = mins(1).toMs()
+const NEGATIVE_MIGRATIONS_CACHE_TTL_MS = 30_000
 
 const VIEM_CHAINS_BY_ID: Record<number, Chain> = {
   [ChainId.MAINNET]: mainnet,
@@ -41,9 +43,10 @@ const VIEM_CHAINS_BY_ID: Record<number, Chain> = {
   [ChainId.MONAD]: monad,
 }
 
+// Mirrors ChainConfig.tsx rpcFallbacks: dRPC primary (when DRPC_API_KEY is set), Tenderly gateway fallback only.
 const SERVER_RPC_FALLBACKS: Record<number, readonly string[]> = {
-  [ChainId.MAINNET]: ['https://mainnet.gateway.tenderly.co', 'https://ethereum-rpc.publicnode.com'],
-  [ChainId.BASE]: ['https://base.gateway.tenderly.co', 'https://base-rpc.publicnode.com'],
+  [ChainId.MAINNET]: ['https://mainnet.gateway.tenderly.co'],
+  [ChainId.BASE]: ['https://base.gateway.tenderly.co'],
   [ChainId.MONAD]: ['https://monad.gateway.tenderly.co'],
 }
 
@@ -159,6 +162,7 @@ export type OnChainMulticallClient = {
 export type HydrateCompactMigrationsOptions = {
   getClient?: (chainId: number, signal?: AbortSignal) => OnChainMulticallClient | undefined
   hydrationDeadlineMs?: number
+  enableCacheInTests?: boolean
 }
 
 type HydratedUnderlyingToken = {
@@ -251,20 +255,11 @@ export function isBalV3SourcePool(
   return oldPool.protocol === 3
 }
 
-/**
- * Returns deduplicated, normalized non-zero Balancer gauge addresses configured for a source pool,
- * accepting both the newer `gaugeAddresses[]` list and legacy singular `gaugeAddress`.
- */
-export function getSourcePoolGaugeAddresses(oldPool: SourceMigrationPoolInfo): Address[] {
-  const raw = [
-    ...(oldPool.gaugeAddresses ?? []),
-    ...(oldPool.gaugeAddress ? [oldPool.gaugeAddress] : []),
-  ]
-
+function normalizeAddressList(values: readonly unknown[]): Address[] {
   const seen = new Set<string>()
   const result: Address[] = []
 
-  for (const candidate of raw) {
+  for (const candidate of values) {
     if (!isAddressLike(candidate) || isSameAddress(candidate, zeroAddress)) continue
     const normalized = candidate.toLowerCase() as Address
     if (seen.has(normalized)) continue
@@ -273,6 +268,14 @@ export function getSourcePoolGaugeAddresses(oldPool: SourceMigrationPoolInfo): A
   }
 
   return result
+}
+
+/**
+ * Returns deduplicated, normalized non-zero Balancer gauge addresses configured for a source pool,
+ * accepting both the newer `gaugeAddresses[]` list and legacy singular `gaugeAddress`.
+ */
+export function getSourcePoolGaugeAddresses(oldPool: SourceMigrationPoolInfo): Address[] {
+  return normalizeAddressList([...(oldPool.gaugeAddresses ?? []), oldPool.gaugeAddress])
 }
 
 const HYDRATE_TARGET_POOLS_QUERY = `
@@ -329,9 +332,6 @@ function getServerRpcUrls(chainId: number): string[] {
   for (const fallbackUrl of SERVER_RPC_FALLBACKS[chainId] ?? []) {
     urls.push(fallbackUrl)
   }
-
-  const defaultUrl = VIEM_CHAINS_BY_ID[chainId]?.rpcUrls.default.http[0]
-  if (defaultUrl) urls.push(defaultUrl)
 
   return [...new Set(urls)]
 }
@@ -478,18 +478,7 @@ export function parseCompactPoolRef(raw: string): ParsedPoolRef | undefined {
 
 function normalizeOptionalAddressList(raw: unknown): Address[] | undefined {
   if (!Array.isArray(raw)) return undefined
-
-  const seen = new Set<string>()
-  const addresses: Address[] = []
-
-  for (const item of raw) {
-    if (!isAddressLike(item) || isSameAddress(item, zeroAddress)) continue
-    const normalized = item.toLowerCase() as Address
-    if (seen.has(normalized)) continue
-    seen.add(normalized)
-    addresses.push(normalized)
-  }
-
+  const addresses = normalizeAddressList(raw)
   return addresses.length > 0 ? addresses : undefined
 }
 
@@ -734,10 +723,12 @@ function readSuccessBoolean(
     : fallbackValue
 }
 
-function readSuccessDecimals(item: { status: string; result?: unknown } | undefined): number {
-  if (item?.status !== 'success') return 18
+function readSuccessDecimals(
+  item: { status: string; result?: unknown } | undefined
+): number | undefined {
+  if (item?.status !== 'success') return undefined
   const raw = typeof item.result === 'bigint' ? Number(item.result) : Number(item.result)
-  return Number.isInteger(raw) && raw >= 0 && raw <= 255 ? raw : 18
+  return Number.isInteger(raw) && raw >= 0 && raw <= 255 ? raw : undefined
 }
 
 function readSuccessAddress(
@@ -755,28 +746,13 @@ function readSuccessBytes32(
   return /^0x[a-fA-F0-9]{64}$/.test(item.result) ? (item.result.toLowerCase() as Hex) : undefined
 }
 
-function mergeGaugeLists(explicit?: Address[], factoryFallback?: Address): Address[] {
-  const seen = new Set<string>()
-  const merged: Address[] = []
-
-  for (const addr of [...(explicit ?? []), ...(factoryFallback ? [factoryFallback] : [])]) {
-    if (!isAddressLike(addr) || isSameAddress(addr, zeroAddress)) continue
-    const normalized = addr.toLowerCase() as Address
-    if (seen.has(normalized)) continue
-    seen.add(normalized)
-    merged.push(normalized)
-  }
-
-  return merged
-}
-
 async function hydrateOnChainSourcePoolsForChain(
   chainId: number,
   pairs: CompactMigrationPair[],
   client: OnChainMulticallClient,
   signal?: AbortSignal
-): Promise<HydratedOnChainSourcePool[]> {
-  if (signal?.aborted) return []
+): Promise<{ pools: HydratedOnChainSourcePool[]; hasIncompletePools: boolean }> {
+  if (signal?.aborted) return { pools: [], hasIncompletePools: true }
   const uniqueSources = new Map<string, { ref: ParsedPoolRef; explicitGauges?: Address[] }>()
 
   for (const pair of pairs) {
@@ -789,7 +765,7 @@ async function hydrateOnChainSourcePoolsForChain(
         explicitGauges: pair.gauges ? [...pair.gauges] : undefined,
       })
     } else if (pair.gauges && pair.gauges.length > 0) {
-      existing.explicitGauges = mergeGaugeLists([
+      existing.explicitGauges = normalizeAddressList([
         ...(existing.explicitGauges ?? []),
         ...pair.gauges,
       ])
@@ -801,6 +777,8 @@ async function hydrateOnChainSourcePoolsForChain(
 
   const vaultV3 = isBalV3SupportedChain(chainId) ? BALANCER_V3_CONTRACTS[chainId].vault : undefined
   const vaultV2 = isBalV2SupportedChain(chainId) ? BALANCER_V2_CONTRACTS[chainId].vault : undefined
+  // Mainnet LiquidityGaugeFactory exposes getPoolGauge(pool); L2 ChildChainGaugeFactory does not,
+  // so non-Mainnet pools with gauges must declare them via `gauges` in migration.json.
   const canQueryMainnetGaugeFactory = chainId === ChainId.MAINNET
 
   // Multicall 1: pool-level metadata across V3 and V2 on this chain
@@ -886,6 +864,7 @@ async function hydrateOnChainSourcePoolsForChain(
     poolIdIdx: number
     pausedStateIdx: number
     recoveryIdx: number
+    actualSupplyIdx: number
     factoryGaugeIdx?: number
   }> = []
 
@@ -926,6 +905,14 @@ async function hydrateOnChainSourcePoolsForChain(
         functionName: 'inRecoveryMode',
       })
 
+      const actualSupplyIdx = poolContracts.length
+
+      poolContracts.push({
+        address: item.ref.id,
+        abi: balancerV2PoolReadAbi,
+        functionName: 'getActualSupply',
+      })
+
       let factoryGaugeIdx: number | undefined
 
       if (
@@ -949,19 +936,20 @@ async function hydrateOnChainSourcePoolsForChain(
         poolIdIdx,
         pausedStateIdx,
         recoveryIdx,
+        actualSupplyIdx,
         factoryGaugeIdx,
       })
     }
   }
 
-  if (poolContracts.length === 0) return []
+  if (poolContracts.length === 0) return { pools: [], hasIncompletePools: false }
 
   const poolResults = await client.multicall({
     allowFailure: true,
     contracts: poolContracts,
   })
 
-  if (signal?.aborted) return []
+  if (signal?.aborted) return { pools: [], hasIncompletePools: true }
 
   // Multicall 1b: V2 Vault.getPoolTokens(poolId) for resolved V2 poolIds
   const v2ResolvedMeta: Array<{
@@ -971,6 +959,7 @@ async function hydrateOnChainSourcePoolsForChain(
     symbol: string
     isPaused: boolean
     isInRecoveryMode: boolean
+    supportsActualSupply: boolean
     gaugeAddresses: Address[]
   }> = []
 
@@ -990,6 +979,10 @@ async function hydrateOnChainSourcePoolsForChain(
         : false
 
     const isInRecoveryMode = readSuccessBoolean(poolResults[entry.recoveryIdx], false)
+    const actualSupplyRes = poolResults[entry.actualSupplyIdx]
+
+    const supportsActualSupply =
+      actualSupplyRes?.status === 'success' && typeof actualSupplyRes.result === 'bigint'
 
     const factoryGauge =
       entry.factoryGaugeIdx !== undefined
@@ -1003,7 +996,8 @@ async function hydrateOnChainSourcePoolsForChain(
       symbol,
       isPaused,
       isInRecoveryMode,
-      gaugeAddresses: mergeGaugeLists(entry.item.explicitGauges, factoryGauge),
+      supportsActualSupply,
+      gaugeAddresses: normalizeAddressList([...(entry.item.explicitGauges ?? []), factoryGauge]),
     })
   }
 
@@ -1020,7 +1014,7 @@ async function hydrateOnChainSourcePoolsForChain(
         })
       : []
 
-  if (signal?.aborted) return []
+  if (signal?.aborted) return { pools: [], hasIncompletePools: true }
 
   // Collect all unique token addresses across V3 and V2 pools
   const v3RawTokensByPool = new Map<string, Address[]>()
@@ -1116,7 +1110,7 @@ async function hydrateOnChainSourcePoolsForChain(
         })
       : []
 
-  if (signal?.aborted) return []
+  if (signal?.aborted) return { pools: [], hasIncompletePools: true }
 
   // Collect non-zero V3 buffer underlying assets to fetch their symbol + decimals
   const bufferAssetByWrapped = new Map<Address, Address>()
@@ -1160,7 +1154,7 @@ async function hydrateOnChainSourcePoolsForChain(
         })
       : []
 
-  const getTokenDisplayMeta = (addr: Address): { symbol: string; decimals: number } => {
+  const getTokenDisplayMeta = (addr: Address): { symbol: string; decimals: number | undefined } => {
     const direct = tokenMetaIdx.get(addr)
 
     if (direct) {
@@ -1180,10 +1174,11 @@ async function hydrateOnChainSourcePoolsForChain(
       }
     }
 
-    return { symbol: abbreviateAddress(addr), decimals: 18 }
+    return { symbol: abbreviateAddress(addr), decimals: undefined }
   }
 
   const hydrated: HydratedOnChainSourcePool[] = []
+  let hasIncompletePools = false
 
   for (const entry of v3IndexMap) {
     const rawTokens = v3RawTokensByPool.get(entry.item.ref.id)
@@ -1201,15 +1196,26 @@ async function hydrateOnChainSourcePoolsForChain(
         ? readSuccessAddress(poolResults[entry.factoryGaugeIdx])
         : undefined
 
-    const gaugeAddresses = mergeGaugeLists(entry.item.explicitGauges, factoryGauge)
+    const gaugeAddresses = normalizeAddressList([
+      ...(entry.item.explicitGauges ?? []),
+      factoryGauge,
+    ])
 
     const poolTokens: HydratedSourceToken[] = []
+    let missingDecimals = false
 
-    rawTokens.forEach((tokenAddr, index) => {
-      if (isSameAddress(tokenAddr, entry.item.ref.id)) return
+    for (let index = 0; index < rawTokens.length; index++) {
+      const tokenAddr = rawTokens[index]!
+      if (isSameAddress(tokenAddr, entry.item.ref.id)) continue
+
       const { symbol: tokenSymbol, decimals } = getTokenDisplayMeta(tokenAddr)
       const underlyingAddr = bufferAssetByWrapped.get(tokenAddr)
       const underlyingMeta = underlyingAddr ? getTokenDisplayMeta(underlyingAddr) : undefined
+
+      if (decimals === undefined || (underlyingAddr && underlyingMeta?.decimals === undefined)) {
+        missingDecimals = true
+        break
+      }
 
       poolTokens.push({
         index,
@@ -1217,7 +1223,7 @@ async function hydrateOnChainSourcePoolsForChain(
         symbol: tokenSymbol,
         decimals,
         isErc4626: Boolean(underlyingAddr),
-        ...(underlyingAddr && underlyingMeta
+        ...(underlyingAddr && underlyingMeta && underlyingMeta.decimals !== undefined
           ? {
               underlyingToken: {
                 address: underlyingAddr,
@@ -1227,7 +1233,22 @@ async function hydrateOnChainSourcePoolsForChain(
             }
           : {}),
       })
-    })
+    }
+
+    if (missingDecimals) {
+      hasIncompletePools = true
+
+      logServerEvent({
+        level: 'warn',
+        source: 'nextjs-server',
+        category: 'rpc',
+        flow: 'migrations-hydration',
+        chain: String(chainId),
+        message: `Skipping V3 source pool ${entry.item.ref.id} because token decimals could not be resolved`,
+      })
+
+      continue
+    }
 
     if (poolTokens.length === 0) continue
 
@@ -1256,11 +1277,34 @@ async function hydrateOnChainSourcePoolsForChain(
 
     const v2PoolKind: BalV2PoolKind = bptIndexRaw >= 0 ? 'composableStable' : 'standard'
 
-    const poolTokens: HydratedSourceToken[] = []
+    // ComposableStable V1 pools lack getActualSupply() and do not support proportional exitKind = 2.
+    // Only allow them when in recovery mode (exitKind = 255).
+    if (v2PoolKind === 'composableStable' && !meta.supportsActualSupply && !meta.isInRecoveryMode) {
+      logServerEvent({
+        level: 'warn',
+        source: 'nextjs-server',
+        category: 'rpc',
+        flow: 'migrations-hydration',
+        chain: String(chainId),
+        message: `Skipping non-recovery V2 ComposableStable V1 pool ${meta.entry.item.ref.id} (missing getActualSupply / exitKind=2 support)`,
+      })
 
-    vaultAssets.forEach((tokenAddr, index) => {
-      if (isSameAddress(tokenAddr, meta.entry.item.ref.id)) return
+      continue
+    }
+
+    const poolTokens: HydratedSourceToken[] = []
+    let missingDecimals = false
+
+    for (let index = 0; index < vaultAssets.length; index++) {
+      const tokenAddr = vaultAssets[index]!
+      if (isSameAddress(tokenAddr, meta.entry.item.ref.id)) continue
+
       const { symbol: tokenSymbol, decimals } = getTokenDisplayMeta(tokenAddr)
+
+      if (decimals === undefined) {
+        missingDecimals = true
+        break
+      }
 
       poolTokens.push({
         index,
@@ -1269,7 +1313,22 @@ async function hydrateOnChainSourcePoolsForChain(
         decimals,
         isErc4626: false,
       })
-    })
+    }
+
+    if (missingDecimals) {
+      hasIncompletePools = true
+
+      logServerEvent({
+        level: 'warn',
+        source: 'nextjs-server',
+        category: 'rpc',
+        flow: 'migrations-hydration',
+        chain: String(chainId),
+        message: `Skipping V2 source pool ${meta.entry.item.ref.id} because token decimals could not be resolved`,
+      })
+
+      continue
+    }
 
     if (poolTokens.length === 0) continue
 
@@ -1292,7 +1351,7 @@ async function hydrateOnChainSourcePoolsForChain(
     })
   }
 
-  return hydrated
+  return { pools: hydrated, hasIncompletePools }
 }
 
 async function hydrateOnChainSourcePools(
@@ -1309,7 +1368,7 @@ async function hydrateOnChainSourcePools(
   }
 
   const getClient = options?.getClient ?? createServerPublicClient
-  let hadTimeout = false
+  let hadPartialFailure = false
 
   const results = await Promise.all(
     Array.from(pairsByChain.entries()).map(async ([chainId, chainPairs]) => {
@@ -1323,23 +1382,46 @@ async function hydrateOnChainSourcePools(
         )
 
         if (outcome.timedOut) {
-          hadTimeout = true
+          hadPartialFailure = true
 
-          console.warn(
-            `Migration source pool hydration timed out on chain ${chainId}; continuing with partial results`
-          )
+          logServerEvent({
+            level: 'warn',
+            source: 'nextjs-server',
+            category: 'rpc',
+            flow: 'migrations-hydration',
+            chain: String(chainId),
+            message: `Migration source pool hydration timed out on chain ${chainId}; continuing with partial results`,
+          })
 
           return []
         }
 
-        return outcome.value
+        if (outcome.value.hasIncompletePools) {
+          hadPartialFailure = true
+        }
+
+        return outcome.value.pools
       } catch (error) {
+        hadPartialFailure = true
+
         if (deadlineSignal?.aborted) {
-          hadTimeout = true
           return []
         }
 
-        console.error(`Unable to hydrate migration source pools on chain ${chainId}`, error)
+        const rawMessage = error instanceof Error ? error.message : String(error)
+
+        logServerEvent({
+          level: 'error',
+          source: 'nextjs-server',
+          category: 'rpc',
+          flow: 'migrations-hydration',
+          chain: String(chainId),
+          errorName: error instanceof Error ? error.name : undefined,
+          message: stripServerSecrets(
+            `Unable to hydrate migration source pools on chain ${chainId}: ${rawMessage}`
+          ),
+        })
+
         return []
       }
     })
@@ -1347,7 +1429,7 @@ async function hydrateOnChainSourcePools(
 
   return {
     sourcePools: results.flat(),
-    hadTimeout,
+    hadTimeout: hadPartialFailure,
   }
 }
 
@@ -1418,7 +1500,7 @@ async function hydrateCompactMigrationsWithStatus(
         return undefined
       }
 
-      const allGauges = mergeGaugeLists([...(pair.gauges ?? []), ...sourcePool.gaugeAddresses])
+      const allGauges = normalizeAddressList([...(pair.gauges ?? []), ...sourcePool.gaugeAddresses])
       const primaryGaugeAddress = allGauges[0]
 
       const tokens: BalV3MigrationToken[] = sortedSourceTokens.map((token, index) => {
@@ -1826,7 +1908,8 @@ function getFallbackMigrations(): PoolMigration[] {
   return process.env.NEXT_PUBLIC_MIGRATIONS_FALLBACK === 'true' ? BALV3_MIGRATION_FALLBACKS : []
 }
 
-let cachedMigrations: { value: PoolMigration[]; expiresAt: number } | undefined
+let cachedMigrations: { value: PoolMigration[]; expiresAt: number; isFallback: boolean } | undefined
+
 let inFlightMigrations: Promise<PoolMigration[]> | undefined
 
 export function resetPoolMigrationsCacheForTests(): void {
@@ -1836,7 +1919,7 @@ export function resetPoolMigrationsCacheForTests(): void {
 
 async function fetchAndHydratePoolMigrations(
   options?: HydrateCompactMigrationsOptions
-): Promise<{ migrations: PoolMigration[]; isPartial: boolean }> {
+): Promise<{ migrations: PoolMigration[]; isPartial: boolean; isFallback: boolean }> {
   const overallDeadlineMs = options?.hydrationDeadlineMs ?? HYDRATION_DEADLINE_MS
   const { signal: overallSignal, cleanup } = createScopedFetchSignal(overallDeadlineMs)
 
@@ -1857,12 +1940,12 @@ async function fetchAndHydratePoolMigrations(
       cleanupMetadata()
     }
 
-    if (!res.ok) return { migrations: getFallbackMigrations(), isPartial: true }
+    if (!res.ok) return { migrations: getFallbackMigrations(), isPartial: true, isFallback: true }
 
     const rawEntries = (await res.json()) as RawPoolMigrationEntry[]
 
     if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
-      return { migrations: getFallbackMigrations(), isPartial: false }
+      return { migrations: getFallbackMigrations(), isPartial: false, isFallback: true }
     }
 
     const expandedByIndex = new Map<number, PoolMigration>()
@@ -1903,13 +1986,23 @@ async function fetchAndHydratePoolMigrations(
     })
 
     if (migrations.length === 0) {
-      return { migrations: getFallbackMigrations(), isPartial: true }
+      return { migrations: getFallbackMigrations(), isPartial: true, isFallback: true }
     }
 
-    return { migrations, isPartial }
+    return { migrations, isPartial, isFallback: false }
   } catch (error) {
-    console.error('Unable to fetch pool migrations', error)
-    return { migrations: getFallbackMigrations(), isPartial: true }
+    const rawMessage = error instanceof Error ? error.message : String(error)
+
+    logServerEvent({
+      level: 'error',
+      source: 'nextjs-server',
+      category: 'api',
+      flow: 'migrations-hydration',
+      errorName: error instanceof Error ? error.name : undefined,
+      message: stripServerSecrets(`Unable to fetch pool migrations: ${rawMessage}`),
+    })
+
+    return { migrations: getFallbackMigrations(), isPartial: true, isFallback: true }
   } finally {
     cleanup()
   }
@@ -1918,7 +2011,9 @@ async function fetchAndHydratePoolMigrations(
 export async function getPoolMigrations(
   options?: HydrateCompactMigrationsOptions
 ): Promise<PoolMigration[]> {
-  const shouldCache = process.env.NODE_ENV !== 'test' && !options?.getClient
+  const shouldCache =
+    (process.env.NODE_ENV !== 'test' || Boolean(options?.enableCacheInTests)) &&
+    (!options?.getClient || Boolean(options?.enableCacheInTests))
 
   if (shouldCache && cachedMigrations && Date.now() < cachedMigrations.expiresAt) {
     return cachedMigrations.value
@@ -1929,18 +2024,41 @@ export async function getPoolMigrations(
       return inFlightMigrations
     }
 
-    const promise = fetchAndHydratePoolMigrations(options).then(({ migrations, isPartial }) => {
-      if (shouldCache && migrations.length > 0) {
-        const ttl = isPartial ? PARTIAL_MIGRATIONS_CACHE_TTL_MS : MIGRATIONS_CACHE_TTL_MS
+    const promise = fetchAndHydratePoolMigrations(options).then(
+      ({ migrations, isPartial, isFallback }) => {
+        if (shouldCache) {
+          if (!isFallback && migrations.length > 0) {
+            const ttl = isPartial ? PARTIAL_MIGRATIONS_CACHE_TTL_MS : MIGRATIONS_CACHE_TTL_MS
 
-        cachedMigrations = {
-          value: migrations,
-          expiresAt: Date.now() + ttl,
+            cachedMigrations = {
+              value: migrations,
+              expiresAt: Date.now() + ttl,
+              isFallback: false,
+            }
+          } else if (
+            cachedMigrations &&
+            !cachedMigrations.isFallback &&
+            cachedMigrations.value.length > 0
+          ) {
+            // Preserve last known good data during an outage while backing off retries for 30s
+            cachedMigrations = {
+              value: cachedMigrations.value,
+              expiresAt: Date.now() + NEGATIVE_MIGRATIONS_CACHE_TTL_MS,
+              isFallback: false,
+            }
+          } else {
+            // Short negative/fallback cache prevents repeated cold-start deadline stalls during outages
+            cachedMigrations = {
+              value: migrations,
+              expiresAt: Date.now() + NEGATIVE_MIGRATIONS_CACHE_TTL_MS,
+              isFallback: true,
+            }
+          }
         }
-      }
 
-      return migrations
-    })
+        return migrations
+      }
+    )
 
     if (!shouldCache) {
       return promise

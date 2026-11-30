@@ -103,18 +103,27 @@ export function useUnstakeAaveStakeTokenSteps({
   enabled = true,
 }: UseUnstakeAaveStakeTokenStepsParams): UseUnstakeAaveStakeTokenStepsResult {
   const { userAddress } = useUserAccount()
-  const [cooldownTx, setCooldownTx] = useState<ManagedResult | undefined>()
+
+  const scopeKey = `${oldPool?.chainId ?? 0}:${oldPool?.id ?? ''}:${oldPool?.aaveStakeToken ?? ''}:${userAddress ?? ''}`
+
+  const [scopedCooldownTx, setScopedCooldownTx] = useState<{
+    scopeKey: string
+    tx: ManagedResult | undefined
+  }>({ scopeKey, tx: undefined })
 
   const [cooldownConfirmation, setCooldownConfirmation] = useState<
     CooldownConfirmation | undefined
   >()
 
-  const [redeemTx, setRedeemTx] = useState<ManagedResult | undefined>()
+  const [scopedRedeemTx, setScopedRedeemTx] = useState<{
+    scopeKey: string
+    tx: ManagedResult | undefined
+  }>({ scopeKey, tx: undefined })
+
+  const [cooldownResetCount, setCooldownResetCount] = useState(0)
   const [isCooldownActivated, setIsCooldownActivated] = useState(false)
   const [isRedeemActivated, setIsRedeemActivated] = useState(false)
   const [nowSeconds, setNowSeconds] = useState<bigint>(() => getCurrentUnixSeconds())
-
-  const scopeKey = `${oldPool?.chainId ?? 0}:${oldPool?.id ?? ''}:${oldPool?.aaveStakeToken ?? ''}:${userAddress ?? ''}`
 
   const [latched, setLatched] = useState<LatchedAaveStakeState>(() =>
     buildInitialLatchedState(scopeKey, aaveStake, nowSeconds)
@@ -123,8 +132,34 @@ export function useUnstakeAaveStakeTokenSteps({
   const handledCooldownTxRef = useRef<string | undefined>(undefined)
   const handledRedeemTxRef = useRef<string | undefined>(undefined)
 
+  const cooldownTx = scopedCooldownTx.scopeKey === scopeKey ? scopedCooldownTx.tx : undefined
+  const redeemTx = scopedRedeemTx.scopeKey === scopeKey ? scopedRedeemTx.tx : undefined
   const isCooldownTxSuccess = isTransactionSuccess(cooldownTx)
   const isRedeemTxSuccess = isTransactionSuccess(redeemTx)
+  const cooldownTxHash = cooldownTx?.result.data?.transactionHash ?? cooldownTx?.execution.data
+  const redeemTxHash = redeemTx?.result.data?.transactionHash ?? redeemTx?.execution.data
+
+  const triggerCooldownRefetchOnce = useCallback(
+    (keySuffix?: string) => {
+      const txKey = `${scopeKey}:${keySuffix ?? 'confirmed'}`
+      if (handledCooldownTxRef.current === txKey) return
+
+      handledCooldownTxRef.current = txKey
+      return refetchBalances()
+    },
+    [scopeKey, refetchBalances]
+  )
+
+  const triggerRedeemRefetchOnce = useCallback(
+    (keySuffix?: string) => {
+      const txKey = `${scopeKey}:${keySuffix ?? 'confirmed'}`
+      if (handledRedeemTxRef.current === txKey) return
+
+      handledRedeemTxRef.current = txKey
+      return refetchBalances()
+    },
+    [scopeKey, refetchBalances]
+  )
 
   // Refresh clock whenever fresh on-chain stake state arrives
   useEffect(() => {
@@ -140,13 +175,17 @@ export function useUnstakeAaveStakeTokenSteps({
   ])
 
   useEffect(() => {
+    handledCooldownTxRef.current = undefined
+    handledRedeemTxRef.current = undefined
+    setScopedCooldownTx(prev => (prev.scopeKey === scopeKey ? prev : { scopeKey, tx: undefined }))
+    setScopedRedeemTx(prev => (prev.scopeKey === scopeKey ? prev : { scopeKey, tx: undefined }))
+    setCooldownConfirmation(prev => (prev?.scopeKey === scopeKey ? prev : undefined))
+    setCooldownResetCount(0)
+  }, [scopeKey])
+
+  useEffect(() => {
     setLatched(prev => {
       if (prev.scopeKey !== scopeKey) {
-        handledCooldownTxRef.current = undefined
-        handledRedeemTxRef.current = undefined
-        setCooldownTx(undefined)
-        setCooldownConfirmation(undefined)
-        setRedeemTx(undefined)
         return buildInitialLatchedState(scopeKey, aaveStake, getCurrentUnixSeconds())
       }
 
@@ -179,39 +218,13 @@ export function useUnstakeAaveStakeTokenSteps({
 
   useEffect(() => {
     if (latched.scopeKey !== scopeKey || !isCooldownTxSuccess) return
-
-    const txKey =
-      cooldownTx?.result.data?.transactionHash ?? cooldownTx?.execution.data ?? 'confirmed'
-
-    if (handledCooldownTxRef.current === txKey) return
-
-    handledCooldownTxRef.current = txKey
-    void refetchBalances()
-  }, [
-    latched.scopeKey,
-    scopeKey,
-    isCooldownTxSuccess,
-    cooldownTx?.result.data?.transactionHash,
-    cooldownTx?.execution.data,
-    refetchBalances,
-  ])
+    void triggerCooldownRefetchOnce(cooldownTxHash)
+  }, [latched.scopeKey, scopeKey, isCooldownTxSuccess, cooldownTxHash, triggerCooldownRefetchOnce])
 
   useEffect(() => {
     if (latched.scopeKey !== scopeKey || !isRedeemTxSuccess) return
-
-    const txKey = redeemTx?.result.data?.transactionHash ?? redeemTx?.execution.data ?? 'confirmed'
-    if (handledRedeemTxRef.current === txKey) return
-
-    handledRedeemTxRef.current = txKey
-    void refetchBalances()
-  }, [
-    latched.scopeKey,
-    scopeKey,
-    isRedeemTxSuccess,
-    redeemTx?.result.data?.transactionHash,
-    redeemTx?.execution.data,
-    refetchBalances,
-  ])
+    void triggerRedeemRefetchOnce(redeemTxHash)
+  }, [latched.scopeKey, scopeKey, isRedeemTxSuccess, redeemTxHash, triggerRedeemRefetchOnce])
 
   const effectiveLatched =
     latched.scopeKey === scopeKey
@@ -332,8 +345,9 @@ export function useUnstakeAaveStakeTokenSteps({
 
     if (isExpiredInSessionCooldown) {
       handledCooldownTxRef.current = undefined
-      setCooldownTx(undefined)
+      setScopedCooldownTx({ scopeKey, tx: undefined })
       setCooldownConfirmation(undefined)
+      setCooldownResetCount(count => count + 1)
     }
   }, [
     latched.scopeKey,
@@ -436,11 +450,9 @@ export function useUnstakeAaveStakeTokenSteps({
     [oldPool?.id, oldPool?.symbol]
   )
 
-  const handleSuccess = useCallback(() => refetchBalances(), [refetchBalances])
-
   const handleCooldownTxChange = useCallback(
     (tx: ManagedResult) => {
-      setCooldownTx(tx)
+      setScopedCooldownTx({ scopeKey, tx })
 
       if (isTransactionSuccess(tx)) {
         const txKey = tx.result.data?.transactionHash ?? tx.execution.data ?? 'confirmed'
@@ -463,7 +475,27 @@ export function useUnstakeAaveStakeTokenSteps({
     [scopeKey, aaveStake?.cooldownTimestamp]
   )
 
+  const handleRedeemTxChange = useCallback(
+    (tx: ManagedResult) => {
+      setScopedRedeemTx({ scopeKey, tx })
+    },
+    [scopeKey]
+  )
+
   const effectiveCooldownTx = isExpiredInSessionCooldown ? undefined : cooldownTx
+
+  const effectiveCooldownTxHash =
+    effectiveCooldownTx?.result.data?.transactionHash ?? effectiveCooldownTx?.execution.data
+
+  const handleCooldownSuccess = useCallback(
+    () => triggerCooldownRefetchOnce(effectiveCooldownTxHash),
+    [triggerCooldownRefetchOnce, effectiveCooldownTxHash]
+  )
+
+  const handleRedeemSuccess = useCallback(
+    () => triggerRedeemRefetchOnce(redeemTxHash),
+    [triggerRedeemRefetchOnce, redeemTxHash]
+  )
 
   const isCooldownSendEnabled = Boolean(
     enabled && isCooldownActivated && !isCooldownComplete && cooldownTxConfig
@@ -492,7 +524,7 @@ export function useUnstakeAaveStakeTokenSteps({
       isComplete: () => isCooldownComplete,
       onActivated: () => setIsCooldownActivated(true),
       onDeactivated: () => setIsCooldownActivated(false),
-      onSuccess: handleSuccess,
+      onSuccess: handleCooldownSuccess,
       renderAction: () => {
         if (!enabled && !isCooldownComplete) {
           return createElement(
@@ -513,6 +545,7 @@ export function useUnstakeAaveStakeTokenSteps({
         }
 
         return createElement(ManagedSendTransactionButton, {
+          key: `${COOLDOWN_AAVE_STAKE_STEP_ID}:${scopeKey}:${cooldownResetCount}`,
           id: COOLDOWN_AAVE_STAKE_STEP_ID,
           labels: cooldownLabels,
           txConfig: cooldownTxConfig,
@@ -525,11 +558,13 @@ export function useUnstakeAaveStakeTokenSteps({
       cooldownLabels,
       effectiveCooldownTx,
       isCooldownComplete,
-      handleSuccess,
+      handleCooldownSuccess,
       enabled,
       cooldownTxConfig,
       isCooldownSendEnabled,
       handleCooldownTxChange,
+      scopeKey,
+      cooldownResetCount,
     ]
   )
 
@@ -546,7 +581,7 @@ export function useUnstakeAaveStakeTokenSteps({
       isComplete: () => isRedeemComplete,
       onActivated: () => setIsRedeemActivated(true),
       onDeactivated: () => setIsRedeemActivated(false),
-      onSuccess: handleSuccess,
+      onSuccess: handleRedeemSuccess,
       renderAction: () => {
         if (
           (!enabled || (!hasUsableWindowForRedeem && !canReactivateImmediately)) &&
@@ -570,11 +605,12 @@ export function useUnstakeAaveStakeTokenSteps({
         }
 
         return createElement(ManagedSendTransactionButton, {
+          key: `${REDEEM_AAVE_STAKE_STEP_ID}:${scopeKey}`,
           id: REDEEM_AAVE_STAKE_STEP_ID,
           labels: redeemLabels,
           txConfig: redeemTxConfig,
           enabled: isRedeemSendEnabled,
-          onTransactionChange: setRedeemTx,
+          onTransactionChange: handleRedeemTxChange,
         })
       },
     }),
@@ -584,10 +620,12 @@ export function useUnstakeAaveStakeTokenSteps({
       isRedeemComplete,
       hasUsableWindowForRedeem,
       canReactivateImmediately,
-      handleSuccess,
+      handleRedeemSuccess,
       enabled,
       redeemTxConfig,
       isRedeemSendEnabled,
+      scopeKey,
+      handleRedeemTxChange,
     ]
   )
 

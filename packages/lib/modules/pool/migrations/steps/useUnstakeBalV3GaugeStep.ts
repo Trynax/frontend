@@ -74,13 +74,23 @@ export function useUnstakeBalV3GaugeStep({
 }: UseUnstakeBalV3GaugeStepParams): UseUnstakeBalV3GaugeStepResult {
   const { userAddress } = useUserAccount()
 
-  const [transactionsByGauge, setTransactionsByGauge] = useState<
-    Record<string, ManagedResult | undefined>
-  >({})
-
   const configuredGauges = useMemo(() => getSourcePoolGaugeAddresses(oldPool), [oldPool])
 
   const poolKey = `${oldPool.protocol}:${oldPool.chainId}:${oldPool.id}:${configuredGauges.join(',')}:${userAddress ?? ''}`
+
+  const [scopedTransactionsByGauge, setScopedTransactionsByGauge] = useState<{
+    poolKey: string
+    transactions: Record<string, ManagedResult | undefined>
+  }>({
+    poolKey,
+    transactions: {},
+  })
+
+  const transactionsByGauge = useMemo(
+    () =>
+      scopedTransactionsByGauge.poolKey === poolKey ? scopedTransactionsByGauge.transactions : {},
+    [scopedTransactionsByGauge, poolKey]
+  )
 
   const resolvedCurrentGauges = useMemo(
     () => resolveCurrentGaugeBalances(oldPool, currentStakedBalance, currentGaugeBalances),
@@ -95,9 +105,16 @@ export function useUnstakeBalV3GaugeStep({
   const handledTxKeysRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
+    handledTxKeysRef.current.clear()
+
+    setScopedTransactionsByGauge(prev =>
+      prev.poolKey === poolKey ? prev : { poolKey, transactions: {} }
+    )
+  }, [poolKey])
+
+  useEffect(() => {
     setLatchedState(prev => {
       if (prev.poolKey !== poolKey) {
-        handledTxKeysRef.current.clear()
         return {
           poolKey,
           gauges: resolvedCurrentGauges,
@@ -139,7 +156,7 @@ export function useUnstakeBalV3GaugeStep({
     for (const [gaugeKey, tx] of Object.entries(transactionsByGauge)) {
       if (!isTransactionSuccess(tx)) continue
 
-      const txHashKey = `${gaugeKey}:${tx?.result.data?.transactionHash ?? tx?.execution.data ?? 'confirmed'}`
+      const txHashKey = `${poolKey}:${gaugeKey}:${tx?.result.data?.transactionHash ?? tx?.execution.data ?? 'confirmed'}`
       if (handledTxKeysRef.current.has(txHashKey)) continue
 
       handledTxKeysRef.current.add(txHashKey)
@@ -159,13 +176,23 @@ export function useUnstakeBalV3GaugeStep({
       ? isBalV2SupportedChain(oldPool.chainId)
       : isBalV3SupportedChain(oldPool.chainId)
 
-  const handleSuccess = useCallback(() => refetchBalances(), [refetchBalances])
+  const triggerGaugeRefetchOnce = useCallback(
+    (gaugeKey: string, txKeySuffix?: string) => {
+      const txHashKey = `${poolKey}:${gaugeKey}:${txKeySuffix ?? 'confirmed'}`
+      if (handledTxKeysRef.current.has(txHashKey)) return
+
+      handledTxKeysRef.current.add(txHashKey)
+      return refetchBalances()
+    },
+    [poolKey, refetchBalances]
+  )
 
   const buildStepForGauge = useCallback(
     (gaugeAddress: Address, latchedBalance: bigint, index: number): TransactionStep => {
       const gaugeKey = gaugeAddress.toLowerCase()
       const transaction = transactionsByGauge[gaugeKey]
       const isTxSuccess = isTransactionSuccess(transaction)
+      const txHash = transaction?.result.data?.transactionHash ?? transaction?.execution.data
 
       const liveBalance =
         resolvedCurrentGauges.find(item => isSameAddress(item.gaugeAddress, gaugeAddress))
@@ -202,9 +229,12 @@ export function useUnstakeBalV3GaugeStep({
         args: [latchedBalance],
         enabled: isTxEnabled,
         onTransactionChange: nextTx =>
-          setTransactionsByGauge(prev => ({
-            ...prev,
-            [gaugeKey]: nextTx,
+          setScopedTransactionsByGauge(prev => ({
+            poolKey,
+            transactions:
+              prev.poolKey === poolKey
+                ? { ...prev.transactions, [gaugeKey]: nextTx }
+                : { [gaugeKey]: nextTx },
           })),
       }
 
@@ -218,7 +248,7 @@ export function useUnstakeBalV3GaugeStep({
         },
         transaction,
         isComplete: () => liveBalance === 0n || isTxSuccess,
-        onSuccess: handleSuccess,
+        onSuccess: () => triggerGaugeRefetchOnce(gaugeKey, txHash),
         renderAction: () => {
           if (!enabled && !isTxSuccess) {
             return createElement(
@@ -235,6 +265,7 @@ export function useUnstakeBalV3GaugeStep({
           }
 
           return createElement(ManagedTransactionButton, {
+            key: `${stepId}:${poolKey}`,
             id: stepId,
             ...txInput,
           })
@@ -252,7 +283,8 @@ export function useUnstakeBalV3GaugeStep({
       enabled,
       isSupportedChain,
       userAddress,
-      handleSuccess,
+      poolKey,
+      triggerGaugeRefetchOnce,
     ]
   )
 
