@@ -211,6 +211,10 @@ describe('validatePoolCreationForm', () => {
         expect(validatePoolSettings.amplificationParameter('5001')).toContain(
           'Value must be between'
         )
+
+        expect(validatePoolSettings.amplificationParameter('100.5')).toBe(
+          'Value must be a whole number'
+        )
       })
     })
   })

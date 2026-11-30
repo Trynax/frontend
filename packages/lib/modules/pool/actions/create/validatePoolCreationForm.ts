@@ -105,8 +105,16 @@ export const validatePoolSettings = {
   amplificationParameter: (value: string) => {
     const numValue = Number(value)
 
-    if (numValue < MIN_AMPLIFICATION_PARAMETER || numValue > MAX_AMPLIFICATION_PARAMETER) {
+    if (
+      !Number.isFinite(numValue) ||
+      numValue < MIN_AMPLIFICATION_PARAMETER ||
+      numValue > MAX_AMPLIFICATION_PARAMETER
+    ) {
       return `Value must be between ${MIN_AMPLIFICATION_PARAMETER} and ${MAX_AMPLIFICATION_PARAMETER}`
+    }
+
+    if (!Number.isInteger(numValue)) {
+      return 'Value must be a whole number'
     }
 
     return true

@@ -24,7 +24,7 @@ export function usePreviewEclpLiquidityProfile(): ECLPLiquidityProfile {
     name: ['alpha', 'beta', 'peakPrice', 'lambda'],
   })
 
-  const { spotPriceWithoutRate, rateTokenA, rateTokenB, isRateLoading } =
+  const { spotPriceWithoutRate, rateTokenA, rateTokenB, isRateLoading, isRateError } =
     usePoolSpotPriceWithoutRate()
 
   const parsedTokenRates = useMemo(
@@ -32,7 +32,7 @@ export function usePreviewEclpLiquidityProfile(): ECLPLiquidityProfile {
     [rateTokenA, rateTokenB]
   )
 
-  const tokenRates = isRateLoading ? null : parsedTokenRates
+  const tokenRates = isRateLoading || isRateError ? null : parsedTokenRates
 
   const {
     unwrapRates,

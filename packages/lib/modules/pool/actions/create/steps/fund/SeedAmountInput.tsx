@@ -1,3 +1,4 @@
+import BigNumber from 'bignumber.js'
 import { PoolCreationToken, SupportedPoolTypes } from '../../types'
 import { useEffect } from 'react'
 import { useGyroEclpInitAmountsRatio } from './useGyroEclpInitAmountsRatio'
@@ -8,6 +9,39 @@ import { useWatch } from 'react-hook-form'
 import { VStack, Text } from '@chakra-ui/react'
 import { useTokenInputsValidation } from '@repo/lib/modules/tokens/TokenInputsValidationProvider'
 import { validatePoolTokens } from '../../validatePoolCreationForm'
+import { bn, isBnParseable } from '@repo/lib/shared/utils/numbers'
+import { DEFAULT_DECIMALS } from '../../constants'
+
+export function calculateEclpAutofillAmount({
+  amount,
+  idx,
+  eclpInitAmountsRatio,
+  otherTokenDecimals = DEFAULT_DECIMALS,
+}: {
+  amount: string
+  idx: number
+  eclpInitAmountsRatio: number
+  otherTokenDecimals?: number
+}): string | undefined {
+  if (amount === '') return ''
+  if (!isBnParseable(amount)) return undefined
+
+  const referenceAmount = bn(amount)
+  if (!referenceAmount.isFinite() || referenceAmount.lt(0)) return undefined
+  if (referenceAmount.isZero()) return '0'
+
+  // eclpInitAmountsRatio is rawAmount(poolTokens[0]) / rawAmount(poolTokens[1]) in form order
+  const otherTokenAmount =
+    idx === 0
+      ? referenceAmount.div(eclpInitAmountsRatio)
+      : referenceAmount.times(eclpInitAmountsRatio)
+
+  if (!otherTokenAmount.isFinite() || otherTokenAmount.lt(0)) return undefined
+
+  // Format as a fixed-point decimal string capped at the other token's decimals so small
+  // amounts never serialize into scientific notation (e.g. "1.7e-7") that breaks parseUnits.
+  return otherTokenAmount.decimalPlaces(otherTokenDecimals, BigNumber.ROUND_HALF_UP).toFixed()
+}
 
 interface TokenAmountInputProps {
   token: PoolCreationToken
@@ -35,23 +69,22 @@ export function SeedAmountInput({ token, idx, poolType, poolTokens }: TokenAmoun
   }, [token, poolType, setValidationError])
 
   const handleAmountChange = (idx: number, amount: string) => {
-    if (isGyroEllipticPool(poolType) && eclpInitAmountsRatio) {
-      const referenceAmount = Number(amount)
+    if (
+      isGyroEllipticPool(poolType) &&
+      eclpInitAmountsRatio &&
+      poolTokens[0]?.address &&
+      poolTokens[1]?.address
+    ) {
+      const otherTokenAmount = calculateEclpAutofillAmount({
+        amount,
+        idx,
+        eclpInitAmountsRatio,
+        otherTokenDecimals: poolTokens[otherTokenInputIdx]?.data?.decimals,
+      })
 
-      if (!poolTokens[1]?.address || !poolTokens[0]?.address) return
-
-      const areTokensInOrder =
-        poolTokens[0].address.toLowerCase() < poolTokens[1].address.toLowerCase()
-
-      const isReferenceAmountForTokenA = areTokensInOrder ? idx === 0 : idx === 1
-
-      // must consider both the token order and which token is being updated by user
-      const otherTokenAmount =
-        isReferenceAmountForTokenA === areTokensInOrder
-          ? referenceAmount / eclpInitAmountsRatio
-          : referenceAmount * eclpInitAmountsRatio
-
-      updatePoolToken(otherTokenInputIdx, { amount: otherTokenAmount.toString() })
+      if (otherTokenAmount !== undefined) {
+        updatePoolToken(otherTokenInputIdx, { amount: otherTokenAmount })
+      }
     }
 
     updatePoolToken(idx, { amount })
@@ -64,7 +97,7 @@ export function SeedAmountInput({ token, idx, poolType, poolTokens }: TokenAmoun
         apiToken={token.data}
         aria-label={`Token ${idx + 1}`}
         chain={network}
-        customUsdPrice={Number(token.usdPrice)}
+        customUsdPrice={isBnParseable(token.usdPrice) ? Number(token.usdPrice) : undefined}
         onChange={e => handleAmountChange(idx, e.currentTarget.value)}
         value={token.amount}
       />

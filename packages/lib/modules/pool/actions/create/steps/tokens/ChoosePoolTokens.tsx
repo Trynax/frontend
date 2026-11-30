@@ -69,7 +69,7 @@ export function ChoosePoolTokens() {
   const availableTokens = listedTokens.filter(listToken => {
     const listTokenAddress = listToken.address.toLowerCase()
     const isTokenAlreadyInPool = poolTokenAddresses.has(listTokenAddress)
-    const isEditingPoolToken = listTokenAddress === selectedTokenAddress
+    const isEditingPoolToken = listTokenAddress === selectedTokenAddress?.toLowerCase()
     const isBlacklisted = blacklistTokens?.has(listTokenAddress) ?? false
 
     if (isBlacklisted) return false
@@ -88,6 +88,7 @@ export function ChoosePoolTokens() {
       rateProvider,
       data: tokenMetadata,
       paysYieldFees,
+      amount: '',
       usdPrice: '',
     })
 
@@ -217,13 +218,15 @@ function ConfigureToken({
   const { cgPriceForToken } = useCoingeckoTokenPrice({ token: token?.address, network })
 
   useEffect(() => {
-    // automatically hydrate form with coingecko price for unlisted tokens
-    if (!apiPriceForToken && cgPriceForToken && token?.usdPrice) {
+    // automatically hydrate form with coingecko price for unlisted tokens when empty
+    const currentUsdPrice = poolCreationForm.getValues(`poolTokens.${index}.usdPrice`)
+
+    if (!apiPriceForToken && cgPriceForToken && !currentUsdPrice) {
       updatePoolToken(index, {
         usdPrice: cgPriceForToken.toString(),
       })
     }
-  }, [cgPriceForToken, apiPriceForToken, token?.usdPrice])
+  }, [cgPriceForToken, apiPriceForToken, token?.address])
 
   // Early return if token doesn't exist
   if (!token) return null
@@ -294,7 +297,7 @@ function ConfigureToken({
             suggestedValue={cgPriceForToken}
             tooltip="Enter the token’s price accurately to avoid losing money to arbitrage."
             validate={(price: number) => {
-              if (price < 0) return 'Token price must be greater than 0'
+              if (price <= 0) return 'Token price must be greater than 0'
               return true
             }}
             width="full"

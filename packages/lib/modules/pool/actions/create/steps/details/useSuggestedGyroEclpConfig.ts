@@ -8,12 +8,13 @@ import { useWatch } from 'react-hook-form'
 const BOUNDARY_FACTOR = 0.1 // 10%
 
 export function useSuggestedGyroEclpConfig() {
-  const { spotPriceWithoutRate, isRateLoading } = usePoolSpotPriceWithoutRate()
+  const { spotPriceWithoutRate, isRateLoading, isRateError } = usePoolSpotPriceWithoutRate()
   const { eclpConfigForm } = usePoolCreationForm()
   const formValues = useWatch({ control: eclpConfigForm.control })
   const isEmptyEclpConfig = Object.values(formValues).every(value => value === '')
 
-  const hasValidSpotPrice = spotPriceWithoutRate.isFinite() && spotPriceWithoutRate.gt(0)
+  const hasValidSpotPrice =
+    !isRateError && spotPriceWithoutRate.isFinite() && spotPriceWithoutRate.gt(0)
 
   const alpha = hasValidSpotPrice
     ? fNumCustom(spotPriceWithoutRate.times(1 - BOUNDARY_FACTOR), NUM_FORMAT)
