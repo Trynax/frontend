@@ -1,5 +1,4 @@
 import { PoolType } from '@frontier-fi/sdk'
-import { isDev } from '@repo/lib/config/app.config'
 import { Address, zeroAddress } from 'viem'
 import { bn, fNumCustom, isBnParseable } from '@repo/lib/shared/utils/numbers'
 import type { GqlPoolType } from '@repo/lib/shared/services/api/generated/graphql'
@@ -112,10 +111,6 @@ export function isAutoRangePool(_poolType: PoolType): boolean {
 
 export function isGyroEllipticPool(poolType: PoolType): boolean {
   return poolType === PoolType.GyroE
-}
-
-export function isEclpCreationDisabled(poolType: PoolType, isDevEnv = isDev): boolean {
-  return !isDevEnv && isGyroEllipticPool(poolType)
 }
 
 export function isCowPool(_poolType: PoolType | undefined): boolean {

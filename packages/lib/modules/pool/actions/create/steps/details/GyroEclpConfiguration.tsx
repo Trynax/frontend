@@ -4,7 +4,7 @@ import { usePoolCreationForm } from '../../PoolCreationFormProvider'
 import { useSuggestedGyroEclpConfig } from './useSuggestedGyroEclpConfig'
 import { calculateRotationComponents } from './gyro.helpers'
 import { useEffect, useMemo } from 'react'
-import { MAX_LAMBDA } from '../../constants'
+import { MAX_LAMBDA, MIN_LAMBDA } from '../../constants'
 import { useValidateEclpParams } from './useValidateEclpParams'
 import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
 import { useWatch } from 'react-hook-form'
@@ -20,7 +20,7 @@ import { usePoolSpotPriceWithoutRate } from './usePoolSpotPriceWithoutRate'
 import { useCreatePoolUnwrapRates } from '../../preview/useCreatePoolUnwrapRates'
 
 export function GyroEclpConfiguration() {
-  const { errorMessage } = useValidateEclpParams()
+  const { errorMessage, warningMessage } = useValidateEclpParams()
 
   return (
     <VStack align="start" spacing="xl" w="full">
@@ -28,6 +28,9 @@ export function GyroEclpConfiguration() {
       <EclpParamInputs />
       {errorMessage && (
         <BalAlert content={errorMessage} status="error" title="Invalid E-CLP parameters" />
+      )}
+      {!errorMessage && warningMessage && (
+        <BalAlert content={warningMessage} status="warning" title="Narrow price range" />
       )}
     </VStack>
   )
@@ -207,7 +210,7 @@ function EclpParamInputs() {
     tooltip: 'The concentration of liquidity around the peak price',
     control: eclpConfigForm.control,
     validate: (value: number) => {
-      if (value <= 0) return 'Stretching factor must be greater than 0'
+      if (value < MIN_LAMBDA) return `Minimum value for stretching factor is ${MIN_LAMBDA}`
       if (value > MAX_LAMBDA) return `Maximum value for stretching factor is ${MAX_LAMBDA}`
       return true
     },
