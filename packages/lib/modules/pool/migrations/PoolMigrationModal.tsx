@@ -1,6 +1,6 @@
 'use client'
 
-import { Modal, ModalBody, ModalCloseButton, ModalContent } from '@chakra-ui/react'
+import { Button, Modal, ModalBody, ModalCloseButton, ModalContent } from '@chakra-ui/react'
 import { ActionModalFooter } from '@repo/lib/shared/components/modals/ActionModalFooter'
 import { SuccessOverlay } from '@repo/lib/shared/components/modals/SuccessOverlay'
 import { TransactionModalHeader } from '@repo/lib/shared/components/modals/TransactionModalHeader'
@@ -79,8 +79,11 @@ export function PoolMigrationModal() {
         <ActionModalFooter
           currentStep={migrationSteps.currentStep}
           isSuccess={isSuccess}
-          returnAction={redirectToPoolPage}
-          returnLabel="Go to new pool"
+          successActions={
+            <Button onClick={redirectToPoolPage} size="lg" variant="primary" w="full">
+              View pool page
+            </Button>
+          }
           urlTxHash={urlTxHash}
         />
       </ModalContent>
