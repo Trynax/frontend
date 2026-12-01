@@ -76,6 +76,7 @@ export type SourceBalV3PoolInfo = {
   gaugeAddresses?: Address[]
   isPaused?: boolean
   isInRecoveryMode?: boolean
+  isVaultPaused?: boolean
   tokens: BalV3MigrationToken[]
 }
 
@@ -190,6 +191,7 @@ type HydratedOnChainV3SourcePool = {
   type: string
   isPaused: boolean
   isInRecoveryMode: boolean
+  isVaultPaused: boolean
   gaugeAddresses: Address[]
   poolTokens: HydratedSourceToken[]
 }
@@ -253,6 +255,20 @@ export function isBalV3SourcePool(
   oldPool: SourceMigrationPoolInfo
 ): oldPool is SourceBalV3PoolInfo {
   return oldPool.protocol === 3
+}
+
+/**
+ * Returns true when a Balancer V3 source pool must exit via `Router.removeLiquidityRecovery`
+ * (and therefore cannot unwrap ERC-4626 tokens via `CompositeLiquidityRouter`).
+ * Covers pool pause, pool recovery mode, and Vault-wide pause (`Vault.isVaultPaused()`).
+ */
+export function isBalV3RecoveryOnly(
+  oldPool: Pick<SourceBalV3PoolInfo, 'isPaused' | 'isInRecoveryMode' | 'isVaultPaused'>,
+  isVaultPaused?: boolean
+): boolean {
+  return Boolean(
+    oldPool.isPaused || oldPool.isInRecoveryMode || oldPool.isVaultPaused || isVaultPaused
+  )
 }
 
 function normalizeAddressList(values: readonly unknown[]): Address[] {
@@ -545,7 +561,7 @@ export function shouldUnwrapSourceToken(
 export function hasCompatibleMigrationTokenOverlap(
   sourceTokens: HydratedSourceToken[],
   targetTokens: HydratedTargetToken[],
-  isPaused = false
+  isRecoveryOnly = false
 ): boolean {
   if (sourceTokens.length === 0 || targetTokens.length === 0) {
     return false
@@ -554,7 +570,7 @@ export function hasCompatibleMigrationTokenOverlap(
   const matchedTargetIndices = new Set<number>()
 
   for (const sourceToken of sourceTokens) {
-    const shouldUnwrap = !isPaused && shouldUnwrapSourceToken(sourceToken, targetTokens)
+    const shouldUnwrap = !isRecoveryOnly && shouldUnwrapSourceToken(sourceToken, targetTokens)
 
     const exitAddress =
       shouldUnwrap && sourceToken.underlyingToken?.address
@@ -825,7 +841,17 @@ async function hydrateOnChainSourcePoolsForChain(
     factoryGaugeIdx?: number
   }> = []
 
-  if (vaultV3) {
+  let vaultV3PausedIdx: number | undefined
+
+  if (vaultV3 && v3Items.length > 0) {
+    vaultV3PausedIdx = poolContracts.length
+
+    poolContracts.push({
+      address: vaultV3,
+      abi: vaultAdminAbi_V3,
+      functionName: 'isVaultPaused',
+    })
+
     for (const item of v3Items) {
       const nameIdx = poolContracts.length
       poolContracts.push({ address: item.ref.id, abi: erc20Abi, functionName: 'name' })
@@ -1242,6 +1268,15 @@ async function hydrateOnChainSourcePoolsForChain(
 
   const hydrated: HydratedOnChainSourcePool[] = []
 
+  const vaultV3PausedResult =
+    vaultV3PausedIdx !== undefined ? poolResults[vaultV3PausedIdx] : undefined
+
+  if (vaultV3PausedResult?.status === 'failure') {
+    hasIncompletePools = true
+  }
+
+  const isVaultPaused = readSuccessBoolean(vaultV3PausedResult, false)
+
   for (const entry of v3IndexMap) {
     const rawTokens = v3RawTokensByPool.get(entry.item.ref.id)
     if (!rawTokens || rawTokens.length === 0) continue
@@ -1250,6 +1285,14 @@ async function hydrateOnChainSourcePoolsForChain(
       readSuccessString(poolResults[entry.symbolIdx]) ?? abbreviateAddress(entry.item.ref.id)
 
     const name = readSuccessString(poolResults[entry.nameIdx]) ?? symbol
+
+    if (
+      poolResults[entry.pausedIdx]?.status === 'failure' ||
+      poolResults[entry.recoveryIdx]?.status === 'failure'
+    ) {
+      hasIncompletePools = true
+    }
+
     const isPaused = readSuccessBoolean(poolResults[entry.pausedIdx], false)
     const isInRecoveryMode = readSuccessBoolean(poolResults[entry.recoveryIdx], false)
 
@@ -1324,6 +1367,7 @@ async function hydrateOnChainSourcePoolsForChain(
       type: 'V3',
       isPaused,
       isInRecoveryMode,
+      isVaultPaused,
       gaugeAddresses,
       poolTokens,
     })
@@ -1554,14 +1598,16 @@ async function hydrateCompactMigrationsWithStatus(
         .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
 
       const isPaused = Boolean(sourcePool.isPaused)
+      const isInRecoveryMode = Boolean(sourcePool.isInRecoveryMode)
+      const isVaultPaused = sourcePool.protocol === 3 ? Boolean(sourcePool.isVaultPaused) : false
+
+      const isV3RecoveryOnly =
+        sourcePool.protocol === 3 &&
+        isBalV3RecoveryOnly({ isPaused, isInRecoveryMode, isVaultPaused })
 
       if (
         targetTokens.length === 0 ||
-        !hasCompatibleMigrationTokenOverlap(
-          sortedSourceTokens,
-          targetTokens,
-          sourcePool.protocol === 3 ? isPaused : false
-        )
+        !hasCompatibleMigrationTokenOverlap(sortedSourceTokens, targetTokens, isV3RecoveryOnly)
       ) {
         return undefined
       }
@@ -1579,7 +1625,7 @@ async function hydrateCompactMigrationsWithStatus(
           decimals: token.decimals,
           isErc4626,
           unwrapOnExit:
-            sourcePool.protocol === 3 && !isPaused
+            sourcePool.protocol === 3 && !isV3RecoveryOnly
               ? shouldUnwrapSourceToken(token, targetTokens)
               : false,
           ...(token.underlyingToken
@@ -1619,7 +1665,7 @@ async function hydrateCompactMigrationsWithStatus(
             ...(allGauges.length > 0 ? { gaugeAddresses: allGauges } : {}),
             ...(pair.aaveStakeToken ? { aaveStakeToken: pair.aaveStakeToken } : {}),
             isPaused,
-            isInRecoveryMode: Boolean(sourcePool.isInRecoveryMode),
+            isInRecoveryMode,
             tokens,
           },
           new: targetInfo,
@@ -1637,7 +1683,8 @@ async function hydrateCompactMigrationsWithStatus(
           ...(primaryGaugeAddress ? { gaugeAddress: primaryGaugeAddress } : {}),
           ...(allGauges.length > 0 ? { gaugeAddresses: allGauges } : {}),
           isPaused,
-          isInRecoveryMode: Boolean(sourcePool.isInRecoveryMode),
+          isInRecoveryMode,
+          isVaultPaused,
           tokens,
         },
         new: targetInfo,
@@ -1743,7 +1790,7 @@ function isValidSourcePool(value: unknown): value is SourceMigrationPoolInfo {
   if (!hasCommonFields) return false
 
   if (value.protocol === 3) {
-    return isBalV3SupportedChain(value.chainId as number)
+    return isBalV3SupportedChain(value.chainId as number) && isOptionalBoolean(value.isVaultPaused)
   }
 
   if (value.protocol === 2) {

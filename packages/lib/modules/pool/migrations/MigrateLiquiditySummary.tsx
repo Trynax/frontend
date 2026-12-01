@@ -26,7 +26,7 @@ import { PoolRiskAcknowledgements } from '../actions/add-liquidity/form/PoolRisk
 import { ReceiptBptOut } from '../actions/add-liquidity/modal/BptOut'
 import { PoolActionsPriceImpactDetails } from '../actions/PoolActionsPriceImpactDetails'
 import { Pool } from '../pool.types'
-import { SourceMigrationPoolInfo } from './getPoolMigrations'
+import { isBalV3RecoveryOnly, SourceMigrationPoolInfo } from './getPoolMigrations'
 import { useMigrateLiquidity } from './MigrateLiquidityProvider'
 import { calculateMigrationBreakdown, MigrationBreakdown } from './migrationBreakdown'
 
@@ -58,6 +58,7 @@ export function MigrateLiquiditySummary({ addLiquidityReceipt }: MigrateLiquidit
     hadAaveStake,
     initialTotalBptBalance,
     isPositionsLoading,
+    isRecoveryExit,
     isExitSimulationLoading,
     exitSimulationError,
     depositBlockingReason,
@@ -149,6 +150,7 @@ export function MigrateLiquiditySummary({ addLiquidityReceipt }: MigrateLiquidit
       <SourcePoolCard
         hadAaveStake={hadAaveStake}
         hadGaugeBalance={hadGaugeBalance || (hadStakedBalance && !hadAaveStake)}
+        isRecoveryExit={isRecoveryExit}
         oldPool={oldPool}
       />
       <TargetPoolCard pool={newPool} title={`To ${PROJECT_CONFIG.projectName}`} />
@@ -370,16 +372,19 @@ function SourcePoolCard({
   oldPool,
   hadGaugeBalance,
   hadAaveStake,
+  isRecoveryExit: isRecoveryExitProp,
 }: {
   oldPool: SourceMigrationPoolInfo
   hadGaugeBalance: boolean
   hadAaveStake: boolean
+  isRecoveryExit?: boolean
 }) {
   const gqlChain = getGqlChain(oldPool.chainId as SupportedChainId)
   const chainName = getChainShortName(oldPool.chainId as SupportedChainId)
 
   const isRecoveryExit =
-    oldPool.protocol === 2 ? Boolean(oldPool.isInRecoveryMode) : Boolean(oldPool.isPaused)
+    isRecoveryExitProp ??
+    (oldPool.protocol === 2 ? Boolean(oldPool.isInRecoveryMode) : isBalV3RecoveryOnly(oldPool))
 
   return (
     <Card variant="modalSubSection">

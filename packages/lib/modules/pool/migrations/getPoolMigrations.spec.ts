@@ -183,6 +183,10 @@ describe('isValidExpandedPoolMigration', () => {
     ['a malformed gauge address', invalidMigration(entry => (entry.old.gaugeAddress = '0xabc'))],
     ['a non-boolean paused flag', invalidMigration(entry => (entry.old.isPaused = 'true'))],
     [
+      'a non-boolean vault paused flag',
+      invalidMigration(entry => (entry.old.isVaultPaused = 'true')),
+    ],
+    [
       'a V2 source pool missing V2 vault metadata',
       invalidMigration(entry => (entry.old.protocol = 2)),
     ],
