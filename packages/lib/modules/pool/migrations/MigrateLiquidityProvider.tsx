@@ -1265,6 +1265,7 @@ function useMigrateLiquidityLogic(migration: PoolMigration) {
     initialWalletBptBalance: effectiveLatchedBalances.initialWalletBptBalance,
     initialTotalBptBalance: effectiveLatchedBalances.initialTotalBptBalance,
     isPositionsLoading,
+    isRecoveryExit: exitSimulation.exitMode === 'recovery',
     isExitSimulationLoading: exitSimulation.isLoading,
     exitSimulationError: exitSimulation.error,
     depositBlockingReason,

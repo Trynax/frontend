@@ -482,6 +482,7 @@ describe('getPoolMigrations', () => {
           ])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
 
@@ -520,6 +521,7 @@ describe('getPoolMigrations', () => {
           ])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
 
@@ -742,6 +744,7 @@ describe('getPoolMigrations', () => {
         gaugeAddresses: ['0x5b0ceddf480846b123a61732297aaa2e4388e93e'],
         isPaused: false,
         isInRecoveryMode: false,
+        isVaultPaused: false,
         tokens: [
           {
             index: 0,
@@ -857,6 +860,7 @@ describe('getPoolMigrations', () => {
           ])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused' && arg0 === curvanceSource) return ok(false)
         if (functionName === 'isPoolInRecoveryMode' && arg0 === curvanceSource) return ok(false)
         if (functionName === 'getBufferAsset') return ok(tokenMeta[arg0]?.bufferAsset ?? zeroAddr)
@@ -1068,6 +1072,7 @@ describe('getPoolMigrations', () => {
           ])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
         if (functionName === 'getBufferAsset') return ok(tokenMeta[arg0]?.bufferAsset ?? zeroAddr)
@@ -1110,6 +1115,7 @@ describe('getPoolMigrations', () => {
           ])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(true)
         if (functionName === 'isPoolInRecoveryMode') return ok(true)
         if (functionName === 'getPoolGauge') return ok(zeroAddr)
@@ -1211,6 +1217,251 @@ describe('getPoolMigrations', () => {
     expect(migrations[0]?.old.id).toBe(alcxPool)
   })
 
+  it('forces shouldUnwrap false and marks isVaultPaused when Vault.isVaultPaused() or isPoolInRecoveryMode() is true while isPoolPaused is false', async () => {
+    const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
+    const zeroAddr = '0x0000000000000000000000000000000000000000'
+    const vaultV3 = BALANCER_V3_CONTRACTS[1].vault.toLowerCase()
+
+    // Mainnet: Vault is paused (isVaultPaused = true), individual pool isPaused & isInRecoveryMode are false.
+    // treePool requires unwrapping waEthLidoWETH -> WETH (must be dropped); alcxPool is direct-token (must stay with isVaultPaused: true).
+    const treePool = '0xdaba3d8ccf79ef289a7e2dbce51871b39ea445a2'
+    const alcxPool = '0x1535d7ca00323aa32bd62aeddf7ca651e4b95966'
+
+    // Base: Vault is NOT paused, pool isPaused is false, but isPoolInRecoveryMode is true.
+    // baseUnwrapPool requires unwrapping (must be dropped); baseMatchedPool matches wrapper directly (must stay with unwrapOnExit: false).
+    const baseUnwrapPool = '0x3333333333333333333333333333333333333333'
+    const baseMatchedPool = '0x2be9d6899432e988a8b71eb80ee29a49521e2cba'
+
+    const tokenMeta: Record<string, { symbol: string; decimals: number; bufferAsset?: string }> = {
+      '0x0fe9060000000000000000000000000000000001': {
+        symbol: 'waEthLidoWETH',
+        decimals: 18,
+        bufferAsset: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+      },
+      '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2': { symbol: 'WETH', decimals: 18 },
+      '0x7714670000000000000000000000000000000002': { symbol: 'TREE', decimals: 18 },
+      '0xdbdb4d16eda451d0503b854cf79d55697f90c8df': { symbol: 'ALCX', decimals: 18 },
+      '0x0830820d1a9aa1554364752d6d8f55c836871b74': {
+        symbol: 'waBaswstETH',
+        decimals: 18,
+        bufferAsset: '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452',
+      },
+      '0x1111111111111111111111111111111111111111': {
+        symbol: 'waOtherWstETH',
+        decimals: 18,
+        bufferAsset: '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452',
+      },
+      '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452': { symbol: 'wstETH', decimals: 18 },
+      '0xd09acb80c1e8f2291862c4978a008791c9167003': { symbol: 'tETH', decimals: 18 },
+    }
+
+    const ok = (result: unknown) => ({ status: 'success' as const, result })
+    const fail = () => ({ status: 'failure' as const, error: new Error('revert') })
+
+    const getClient = createMockOnChainClients({
+      1: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === vaultV3 && functionName === 'isVaultPaused') return ok(true)
+        if (address === treePool && functionName === 'name') return ok('80TREE-20AavePrimeWETH')
+        if (address === treePool && functionName === 'symbol') return ok('80TREE-20AavePrimeWETH')
+        if (address === alcxPool && functionName === 'name') return ok('80ALCX-20WETH')
+        if (address === alcxPool && functionName === 'symbol') return ok('80ALCX-20WETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === treePool) {
+          return ok([
+            [
+              '0x0fe9060000000000000000000000000000000001',
+              '0x7714670000000000000000000000000000000002',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === alcxPool) {
+          return ok([
+            [
+              '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+              '0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(false)
+        if (functionName === 'getPoolGauge') return ok(zeroAddr)
+        if (functionName === 'getBufferAsset') return ok(tokenMeta[arg0]?.bufferAsset ?? zeroAddr)
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+      8453: ({ address, functionName, args }) => {
+        const arg0 = String(args?.[0] ?? '').toLowerCase()
+        if (address === vaultV3 && functionName === 'isVaultPaused') return ok(false)
+        if (address === baseUnwrapPool && functionName === 'name') return ok('Unwrap Only Pool')
+        if (address === baseUnwrapPool && functionName === 'symbol') return ok('UNWRAP-ONLY')
+        if (address === baseMatchedPool && functionName === 'name') return ok('tETH waBaswstETH')
+        if (address === baseMatchedPool && functionName === 'symbol') return ok('tETH-waBaswstETH')
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === baseUnwrapPool) {
+          return ok([
+            [
+              '0x1111111111111111111111111111111111111111',
+              '0xd09acb80c1e8f2291862c4978a008791c9167003',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'getPoolTokenInfo' && arg0 === baseMatchedPool) {
+          return ok([
+            [
+              '0x0830820d1a9aa1554364752d6d8f55c836871b74',
+              '0xd09acb80c1e8f2291862c4978a008791c9167003',
+            ],
+            [],
+            [],
+            [],
+          ])
+        }
+
+        if (functionName === 'isPoolPaused') return ok(false)
+        if (functionName === 'isPoolInRecoveryMode') return ok(true)
+        if (functionName === 'getBufferAsset') return ok(tokenMeta[arg0]?.bufferAsset ?? zeroAddr)
+        if (functionName === 'symbol' && tokenMeta[address]) return ok(tokenMeta[address]!.symbol)
+
+        if (functionName === 'decimals' && tokenMeta[address]) {
+          return ok(tokenMeta[address]!.decimals)
+        }
+
+        return fail()
+      },
+    })
+
+    mswServer.use(
+      http.get(MIGRATIONS_URL, () =>
+        HttpResponse.json([
+          {
+            old: `ethereum/v3/${treePool}`,
+            new: 'ethereum/v3/0xfbdC1B996B4A0AF6F2A049d3AA4a960099dEa1e9',
+          },
+          {
+            old: `ethereum/v3/${alcxPool}`,
+            new: 'ethereum/v3/0x16B14c92bC1926D64a5Ded68528A5135E4C00d23',
+          },
+          {
+            old: `base/v3/${baseUnwrapPool}`,
+            new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+          },
+          {
+            old: `base/v3/${baseMatchedPool}`,
+            new: 'base/v3/0xc1D4D6608D346a3aCBF1614881A8C11564143970',
+          },
+        ])
+      ),
+      http.post(frontierApiUrl, () =>
+        HttpResponse.json({
+          data: {
+            poolGetPools: [
+              {
+                id: '0xfbdc1b996b4a0af6f2a049d3aa4a960099dea1e9',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0x0bfc9d54fc184518a81162f8fb99c2eaca081202',
+                    useUnderlyingForAddRemove: true,
+                    underlyingToken: {
+                      address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+                    },
+                  },
+                  {
+                    index: 1,
+                    address: '0x7714670000000000000000000000000000000002',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0x16b14c92bc1926d64a5ded68528a5135e4c00d23',
+                chain: GqlChainValues.Mainnet,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                  {
+                    index: 1,
+                    address: '0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+              {
+                id: '0xc1d4d6608d346a3acbf1614881a8c11564143970',
+                chain: GqlChainValues.Base,
+                poolTokens: [
+                  {
+                    index: 0,
+                    address: '0x0830820d1a9aa1554364752d6d8f55c836871b74',
+                    useUnderlyingForAddRemove: true,
+                    underlyingToken: {
+                      address: '0xc1cba3fcea344f92d9239c08c0568f6f2f0ee452',
+                    },
+                  },
+                  {
+                    index: 1,
+                    address: '0xd09acb80c1e8f2291862c4978a008791c9167003',
+                    useUnderlyingForAddRemove: null,
+                    underlyingToken: null,
+                  },
+                ],
+              },
+            ],
+          },
+        })
+      )
+    )
+
+    const migrations = await getPoolMigrations({ getClient })
+
+    expect(migrations.map(m => m.old.id)).toEqual([alcxPool, baseMatchedPool])
+
+    const mainnetMigration = migrations[0]!
+    expect(mainnetMigration.old.protocol).toBe(3)
+
+    if (mainnetMigration.old.protocol === 3) {
+      expect(mainnetMigration.old.isPaused).toBe(false)
+      expect(mainnetMigration.old.isInRecoveryMode).toBe(false)
+      expect(mainnetMigration.old.isVaultPaused).toBe(true)
+      expect(mainnetMigration.old.tokens.every(t => t.unwrapOnExit === false)).toBe(true)
+    }
+
+    const baseMigration = migrations[1]!
+    expect(baseMigration.old.protocol).toBe(3)
+
+    if (baseMigration.old.protocol === 3) {
+      expect(baseMigration.old.isPaused).toBe(false)
+      expect(baseMigration.old.isInRecoveryMode).toBe(true)
+      expect(baseMigration.old.isVaultPaused).toBe(false)
+      expect(baseMigration.old.tokens.every(t => t.unwrapOnExit === false)).toBe(true)
+    }
+  })
+
   it('enforces an overall hydration deadline and returns completed chains when one chain hangs', async () => {
     const frontierApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://api.frontier.fi/graphql'
     const zeroAddr = '0x0000000000000000000000000000000000000000'
@@ -1243,6 +1494,7 @@ describe('getPoolMigrations', () => {
           ])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
         if (functionName === 'getPoolGauge') return ok(zeroAddr)
@@ -1443,6 +1695,7 @@ describe('getPoolMigrations', () => {
           return ok([[dai, weth], [], [], []])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
         if (functionName === 'getPoolGauge') return ok(zeroAddr)
@@ -1696,6 +1949,7 @@ describe('getPoolMigrations', () => {
           return ok([[weth, alcx], [], [], []])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
         if (functionName === 'getPoolGauge') return ok(zeroAddr)
@@ -1714,6 +1968,7 @@ describe('getPoolMigrations', () => {
           return ok([[wsteth, teth], [], [], []])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
         if (functionName === 'getBufferAsset') return ok(zeroAddr)
@@ -1850,6 +2105,7 @@ describe('getPoolMigrations', () => {
           return ok([[weth, alcx], [], [], []])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
         if (functionName === 'getPoolGauge') return ok(zeroAddr)
@@ -1868,6 +2124,7 @@ describe('getPoolMigrations', () => {
           return ok([[wsteth, teth], [], [], []])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
         if (functionName === 'getBufferAsset') return ok(zeroAddr)
@@ -1885,6 +2142,7 @@ describe('getPoolMigrations', () => {
           return ok([[ausd, monUsdc], [], [], []])
         }
 
+        if (functionName === 'isVaultPaused') return ok(false)
         if (functionName === 'isPoolPaused') return ok(false)
         if (functionName === 'isPoolInRecoveryMode') return ok(false)
         if (functionName === 'getBufferAsset') return ok(zeroAddr)

@@ -39,7 +39,7 @@ import { BaseVariant } from '../pool.types'
 import { chainToSlugMap, getTotalAprLabel } from '../pool.utils'
 import { emptyAddress } from '../../web3/contracts/wagmi-helpers'
 import { useUserAccount } from '../../web3/UserAccountProvider'
-import { PoolMigration } from './getPoolMigrations'
+import { isBalV3RecoveryOnly, PoolMigration } from './getPoolMigrations'
 import { usePoolMigrations } from './PoolMigrationsProvider'
 import { MigratableBalV3Position } from './useBalV3MigratablePositions'
 
@@ -65,7 +65,7 @@ export function getBalV3SourcePoolUrl(migration: PoolMigration): string {
 export function isRecoveryExitMigration(migration: PoolMigration): boolean {
   return migration.old.protocol === 2
     ? Boolean(migration.old.isInRecoveryMode)
-    : Boolean(migration.old.isPaused)
+    : isBalV3RecoveryOnly(migration.old)
 }
 
 export function getBalV3TargetPoolPath(migration: PoolMigration): string {

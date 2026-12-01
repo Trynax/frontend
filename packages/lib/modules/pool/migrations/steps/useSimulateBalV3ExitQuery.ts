@@ -5,6 +5,8 @@ import {
   HumanAmount,
   routerAbi_V3,
   Slippage,
+  vaultAdminAbi_V3,
+  vaultExtensionAbi_V3,
 } from '@frontier-fi/sdk'
 import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
@@ -14,7 +16,7 @@ import { useMemo } from 'react'
 import { Address, formatUnits, zeroAddress } from 'viem'
 import { usePublicClient } from 'wagmi'
 import { BALANCER_V3_CONTRACTS, isBalV3SupportedChain } from '../balv3.constants'
-import { BalV3MigrationToken, SourceBalV3PoolInfo } from '../getPoolMigrations'
+import { BalV3MigrationToken, isBalV3RecoveryOnly, SourceBalV3PoolInfo } from '../getPoolMigrations'
 
 export type BalV3ExitMode = 'recovery' | 'erc4626Unwrap' | 'proportional'
 
@@ -45,6 +47,7 @@ export type UseSimulateBalV3ExitQueryResult = {
 }
 
 type SimulateExitData = {
+  exitMode: BalV3ExitMode
   rawAmountsOut: bigint[]
   tokensOut?: Address[]
 }
@@ -66,12 +69,15 @@ export function getBalV3UnwrapWrapped(oldPool: SourceBalV3PoolInfo): boolean[] {
 
 /**
  * Resolves the Balancer V3 exit mode for a source pool:
- * 1. `recovery` when `isPaused === true`
- * 2. `erc4626Unwrap` when unpaused and any ERC-4626 token has `unwrapOnExit === true`
+ * 1. `recovery` when `isPaused`, `isInRecoveryMode`, or `isVaultPaused` is true
+ * 2. `erc4626Unwrap` when unpaused/non-recovery and any ERC-4626 token has `unwrapOnExit === true`
  * 3. `proportional` otherwise (including wrapper-matched ERC-4626 fast-path)
  */
-export function resolveBalV3ExitMode(oldPool: SourceBalV3PoolInfo): BalV3ExitMode {
-  if (oldPool.isPaused) return 'recovery'
+export function resolveBalV3ExitMode(
+  oldPool: SourceBalV3PoolInfo,
+  isVaultPaused?: boolean
+): BalV3ExitMode {
+  if (isBalV3RecoveryOnly(oldPool, isVaultPaused)) return 'recovery'
 
   const unwrapWrapped = getBalV3UnwrapWrapped(oldPool)
   if (unwrapWrapped.some(Boolean)) return 'erc4626Unwrap'
@@ -171,23 +177,21 @@ export function useSimulateBalV3ExitQuery({
 
   const publicClient = usePublicClient({ chainId: supportedChainId })
 
-  const exitMode = useMemo<BalV3ExitMode>(
+  const staticExitMode = useMemo<BalV3ExitMode>(
     () => (oldPool ? resolveBalV3ExitMode(oldPool) : 'proportional'),
     [oldPool]
   )
 
-  const unwrapWrapped = useMemo(() => (oldPool ? getBalV3UnwrapWrapped(oldPool) : []), [oldPool])
-
-  const targetRouter = useMemo(
-    () => (oldPool ? getBalV3ExitTargetRouter(oldPool.chainId, exitMode) : undefined),
-    [oldPool, exitMode]
+  const staticUnwrapWrapped = useMemo(
+    () => (oldPool ? getBalV3UnwrapWrapped(oldPool) : []),
+    [oldPool]
   )
 
   const isQueryEnabled = Boolean(
     enabled &&
     oldPool &&
     publicClient &&
-    targetRouter &&
+    supportedChainId &&
     exactBptAmountIn > 0n &&
     oldPool.tokens.length > 0
   )
@@ -197,9 +201,9 @@ export function useSimulateBalV3ExitQuery({
       'balv3-exit-simulation',
       oldPool?.chainId,
       oldPool?.id,
-      exitMode,
+      staticExitMode,
       exactBptAmountIn.toString(),
-      unwrapWrapped,
+      staticUnwrapWrapped,
     ],
     enabled: isQueryEnabled,
     gcTime: 0,
@@ -213,49 +217,119 @@ export function useSimulateBalV3ExitQuery({
         throw new Error(`Missing public client for Balancer V3 chain ${oldPool.chainId}`)
       }
 
-      if (!targetRouter) {
+      if (!isBalV3SupportedChain(oldPool.chainId)) {
         throw new Error(`Unsupported Balancer V3 chainId: ${oldPool.chainId}`)
       }
 
-      if (exitMode === 'recovery') {
+      const vaultAddress = BALANCER_V3_CONTRACTS[oldPool.chainId].vault
+
+      let liveIsVaultPaused = Boolean(oldPool.isVaultPaused)
+      let liveIsPoolPaused = Boolean(oldPool.isPaused)
+      let liveIsInRecoveryMode = Boolean(oldPool.isInRecoveryMode)
+
+      if (!isBalV3RecoveryOnly(oldPool) && typeof publicClient.readContract === 'function') {
+        const [vaultPausedRes, poolPausedRes, poolRecoveryRes] = await Promise.allSettled([
+          publicClient.readContract({
+            address: vaultAddress,
+            abi: vaultAdminAbi_V3,
+            functionName: 'isVaultPaused',
+          }),
+          publicClient.readContract({
+            address: vaultAddress,
+            abi: vaultExtensionAbi_V3,
+            functionName: 'isPoolPaused',
+            args: [oldPool.id],
+          }),
+          publicClient.readContract({
+            address: vaultAddress,
+            abi: vaultExtensionAbi_V3,
+            functionName: 'isPoolInRecoveryMode',
+            args: [oldPool.id],
+          }),
+        ])
+
+        if (vaultPausedRes.status === 'fulfilled') {
+          liveIsVaultPaused = Boolean(vaultPausedRes.value)
+        }
+
+        if (poolPausedRes.status === 'fulfilled') {
+          liveIsPoolPaused = Boolean(poolPausedRes.value)
+        }
+
+        if (poolRecoveryRes.status === 'fulfilled') {
+          liveIsInRecoveryMode = Boolean(poolRecoveryRes.value)
+        }
+      }
+
+      const resolvedExitMode = resolveBalV3ExitMode(
+        {
+          ...oldPool,
+          isPaused: liveIsPoolPaused,
+          isInRecoveryMode: liveIsInRecoveryMode,
+          isVaultPaused: liveIsVaultPaused,
+        },
+        liveIsVaultPaused
+      )
+
+      const resolvedTargetRouter = getBalV3ExitTargetRouter(oldPool.chainId, resolvedExitMode)
+
+      if (!resolvedTargetRouter) {
+        throw new Error(`Unsupported Balancer V3 chainId: ${oldPool.chainId}`)
+      }
+
+      if (resolvedExitMode === 'recovery') {
         const { result } = await publicClient.simulateContract({
-          address: targetRouter,
+          address: resolvedTargetRouter,
           abi: routerAbi_V3,
           functionName: 'queryRemoveLiquidityRecovery',
           args: [oldPool.id, exactBptAmountIn],
           account: zeroAddress,
         })
 
-        return { rawAmountsOut: [...result] }
+        return { exitMode: resolvedExitMode, rawAmountsOut: [...result] }
       }
 
-      if (exitMode === 'erc4626Unwrap') {
+      if (resolvedExitMode === 'erc4626Unwrap') {
         const { result } = await publicClient.simulateContract({
-          address: targetRouter,
+          address: resolvedTargetRouter,
           abi: compositeLiquidityRouterAbi_V3,
           functionName: 'queryRemoveLiquidityProportionalFromERC4626Pool',
-          args: [oldPool.id, unwrapWrapped, exactBptAmountIn, zeroAddress, '0x'],
+          args: [oldPool.id, staticUnwrapWrapped, exactBptAmountIn, zeroAddress, '0x'],
           account: zeroAddress,
         })
 
         const [tokensOut, amountsOut] = result
         return {
+          exitMode: resolvedExitMode,
           tokensOut: [...tokensOut],
           rawAmountsOut: [...amountsOut],
         }
       }
 
       const { result } = await publicClient.simulateContract({
-        address: targetRouter,
+        address: resolvedTargetRouter,
         abi: routerAbi_V3,
         functionName: 'queryRemoveLiquidityProportional',
         args: [oldPool.id, exactBptAmountIn, zeroAddress, '0x'],
         account: zeroAddress,
       })
 
-      return { rawAmountsOut: [...result] }
+      return { exitMode: resolvedExitMode, rawAmountsOut: [...result] }
     },
   })
+
+  const exitMode = query.data?.exitMode ?? staticExitMode
+
+  const unwrapWrapped = useMemo(
+    () =>
+      exitMode === 'erc4626Unwrap' ? staticUnwrapWrapped : staticUnwrapWrapped.map(() => false),
+    [exitMode, staticUnwrapWrapped]
+  )
+
+  const targetRouter = useMemo(
+    () => (oldPool ? getBalV3ExitTargetRouter(oldPool.chainId, exitMode) : undefined),
+    [oldPool, exitMode]
+  )
 
   const outputTokens = useMemo(
     () => (oldPool ? getBalV3ExpectedOutputTokens(oldPool, exitMode, query.data?.tokensOut) : []),

@@ -14,10 +14,11 @@ import {
   getBalV3PromptDismissKey,
   isMigratePoolPath,
   isPoolActionPath,
+  isRecoveryExitMigration,
   SEVEN_DAYS_IN_MS,
 } from './BalV3MigrationPromptModal'
 import { MigrationsOverviewPage } from './MigrationsOverviewPage'
-import { PoolMigration } from './getPoolMigrations'
+import { PoolMigration, SourceBalV3PoolInfo } from './getPoolMigrations'
 import { MigratableBalV3Position } from './useBalV3MigratablePositions'
 
 const { pushMock, usePathnameMock, useUserAccountMock, usePoolMigrationsMock, useQueryMock } =
@@ -689,5 +690,38 @@ describe('MigrationsOverviewPage', () => {
     const sourceLink = screen.getByRole('link', { name: '20wstETH-80AAVE' })
 
     expect(sourceLink).toHaveAttribute('href', `https://etherscan.io/address/${v2Migration.old.id}`)
+  })
+
+  it('treats V3 migrations as recovery exits when isPaused, isInRecoveryMode, or isVaultPaused is true', () => {
+    const baseOld: SourceBalV3PoolInfo = {
+      protocol: 3,
+      chainId: 1,
+      id: '0x1ea5870f7c037930ce1d5d8d9317c670e89e13e3',
+      name: 'rETH-waEthWETH',
+      symbol: 'rETH-waEthWETH',
+      type: 'STABLE',
+      isPaused: false,
+      isInRecoveryMode: false,
+      isVaultPaused: false,
+      tokens: [],
+    }
+
+    const target: PoolMigration['new'] = {
+      protocol: 3,
+      chainId: 1,
+      id: '0x0a22eae1008c218d22c27a00b6f712483e32229a',
+    }
+
+    expect(isRecoveryExitMigration({ old: baseOld, new: target })).toBe(false)
+
+    expect(isRecoveryExitMigration({ old: { ...baseOld, isPaused: true }, new: target })).toBe(true)
+
+    expect(
+      isRecoveryExitMigration({ old: { ...baseOld, isInRecoveryMode: true }, new: target })
+    ).toBe(true)
+
+    expect(isRecoveryExitMigration({ old: { ...baseOld, isVaultPaused: true }, new: target })).toBe(
+      true
+    )
   })
 })
