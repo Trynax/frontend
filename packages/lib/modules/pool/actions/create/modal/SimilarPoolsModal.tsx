@@ -22,7 +22,7 @@ import { fNum } from '@repo/lib/shared/utils/numbers'
 import { NetworkIcon } from '@repo/lib/shared/components/icons/NetworkIcon'
 import { Link } from '@chakra-ui/react'
 import { ArrowUpRight } from 'lucide-react'
-import { getPoolPath } from '@repo/lib/modules/pool/pool.utils'
+import { getPoolPath, getPoolTypeLabel } from '@repo/lib/modules/pool/pool.utils'
 import NextLink from 'next/link'
 import { useWatch } from 'react-hook-form'
 
@@ -107,7 +107,7 @@ export function SimilarPoolsModal() {
                   </HStack>
                   <HStack spacing="sm" w="full">
                     <Text color="font.secondary" fontSize="sm">
-                      Type: {pool.type.toLowerCase()}
+                      Type: {getPoolTypeLabel(pool.type)}
                     </Text>
 
                     <Text color="font.secondary">•</Text>

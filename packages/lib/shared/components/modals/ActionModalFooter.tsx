@@ -3,7 +3,7 @@
 import { Button, Divider, HStack, ModalFooter, VStack } from '@chakra-ui/react'
 import { useStepWithTxBatch } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
 import { AnimatePresence, motion } from 'motion/react'
-import { PropsWithChildren } from 'react'
+import { PropsWithChildren, ReactNode } from 'react'
 import { CornerDownLeft } from 'lucide-react'
 import { TransactionStep } from '../../../modules/transactions/transaction-steps/lib'
 
@@ -32,13 +32,23 @@ export function SuccessActions({
   )
 }
 
-type Props = {
+type BaseProps = {
   isSuccess: boolean
   currentStep?: TransactionStep
-  returnLabel: string
-  returnAction: () => void
   urlTxHash?: string
 }
+
+type Props =
+  | (BaseProps & {
+      returnLabel: string
+      returnAction: () => void
+      successActions?: never
+    })
+  | (BaseProps & {
+      successActions: ReactNode
+      returnLabel?: never
+      returnAction?: never
+    })
 
 export function ActionModalFooter(props: Props) {
   return (
@@ -53,11 +63,16 @@ export function ActionFooter({
   currentStep,
   returnLabel,
   returnAction,
+  successActions,
   urlTxHash,
 }: Props) {
+  const successContent = successActions ?? (
+    <SuccessActions returnAction={returnAction} returnLabel={returnLabel} />
+  )
+
   // Avoid animations when displaying a historic receipt
   if (urlTxHash) {
-    return <SuccessActions returnAction={returnAction} returnLabel={returnLabel} />
+    return <>{successContent}</>
   }
 
   return (
@@ -71,7 +86,7 @@ export function ActionFooter({
           style={{ width: '100%' }}
           transition={{ duration: 0.3 }}
         >
-          <SuccessActions returnAction={returnAction} returnLabel={returnLabel} />
+          {successContent}
         </motion.div>
       ) : (
         <motion.div

@@ -2341,6 +2341,13 @@ describe('PoolMigrationModal, MigrateLiquiditySummary, and PoolMigrationPage', (
       )
 
       expect(screen.getByTestId('bpt-row')).toHaveTextContent('You got:158.4')
+
+      const viewPoolButton = await screen.findByRole('button', { name: 'View pool page' })
+      expect(screen.queryByRole('button', { name: 'Go to new pool' })).toBeNull()
+
+      const redirectToPoolPage = usePoolRedirectMock.mock.results[0]?.value.redirectToPoolPage
+      fireEvent.click(viewPoolButton)
+      expect(redirectToPoolPage).toHaveBeenCalledTimes(1)
     })
   })
 

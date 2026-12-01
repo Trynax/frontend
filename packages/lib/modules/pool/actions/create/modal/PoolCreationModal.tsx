@@ -1,17 +1,22 @@
 import { DesktopStepTracker } from '@repo/lib/modules/transactions/transaction-steps/step-tracker/DesktopStepTracker'
-import { Modal, ModalBody, ModalCloseButton, ModalContent, ModalProps } from '@chakra-ui/react'
-import { RefObject, useRef } from 'react'
+import {
+  Button,
+  Modal,
+  ModalBody,
+  ModalCloseButton,
+  ModalContent,
+  ModalProps,
+  VStack,
+} from '@chakra-ui/react'
+import { RefObject, useEffect, useRef } from 'react'
 import { TransactionModalHeader } from '@repo/lib/shared/components/modals/TransactionModalHeader'
 import { SuccessOverlay } from '@repo/lib/shared/components/modals/SuccessOverlay'
 import { useBreakpoints } from '@repo/lib/shared/hooks/useBreakpoints'
-import { VStack, Button, HStack, Text } from '@chakra-ui/react'
 import { Address } from 'viem'
-import { useRedirect } from '@repo/lib/shared/hooks/useRedirect'
 import { ActionModalFooter } from '@repo/lib/shared/components/modals/ActionModalFooter'
-import { getChainName } from '@repo/lib/config/app.config'
+import { getChainId, getChainName } from '@repo/lib/config/app.config'
 import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
 import { PoolSummary } from './PoolSummary'
-import { getChainId } from '@repo/lib/config/app.config'
 import { getPoolPath } from '@repo/lib/modules/pool/pool.utils'
 import { getGqlPoolType } from '../helpers'
 import { useIsPoolInitialized } from '@repo/lib/modules/pool/queries/useIsPoolInitialized'
@@ -57,12 +62,33 @@ export function PoolCreationModal({
   })
 
   const { isPoolInitialized } = useIsPoolInitialized({ chainId, poolAddress, poolType })
+  const resetPoolAddressRef = useRef<Address | undefined>(undefined)
 
   const handleReset = () => {
+    resetPoolAddressRef.current = poolAddress
     transactionSteps.resetTransactionSteps()
     resetPoolCreationForm()
     onClose()
   }
+
+  const handleClose = () => {
+    if (isPoolInitialized) {
+      handleReset()
+    } else {
+      onClose()
+    }
+  }
+
+  useEffect(() => {
+    if (
+      poolAddress &&
+      isPoolInitialized &&
+      !isOpen &&
+      resetPoolAddressRef.current !== poolAddress
+    ) {
+      handleReset()
+    }
+  }, [poolAddress, isPoolInitialized, isOpen])
 
   const poolPath = getPoolPath({
     id: poolAddress as Address,
@@ -75,15 +101,13 @@ export function PoolCreationModal({
   const { isDesktop } = useBreakpoints()
   const shouldBatchTransactions = useShouldBatchTransactions()
 
-  const { redirectToPage: redirectToPoolPage } = useRedirect(poolPath)
-
   return (
     <Modal
       finalFocusRef={finalFocusRef}
       initialFocusRef={initialFocusRef}
       isCentered
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       preserveScrollBarGap
       trapFocus={!isPoolInitialized}
       {...rest}
@@ -119,51 +143,27 @@ export function PoolCreationModal({
         <ModalCloseButton />
         <ModalBody>
           <PoolSummary transactionSteps={transactionSteps} />
-
-          {isPoolInitialized && (
-            <VStack width="full">
-              <Button
-                isDisabled={false}
-                isLoading={false}
-                marginTop="4"
-                onClick={() => window.open(poolPath, '_blank', 'noopener,noreferrer')}
-                size="lg"
-                variant="primary"
-                w="full"
-                width="full"
-              >
-                <HStack justifyContent="center" spacing="sm" width="100%">
-                  <Text color="font.primaryGradient" fontWeight="bold">
-                    View pool page
-                  </Text>
-                </HStack>
-              </Button>
-              <Button
-                isDisabled={false}
-                isLoading={false}
-                marginTop="2"
-                onClick={handleReset}
-                size="lg"
-                variant="secondary"
-                w="full"
-                width="full"
-              >
-                <HStack justifyContent="center" spacing="sm" width="100%">
-                  <Text color="font.primaryGradient" fontWeight="bold">
-                    Create another pool
-                  </Text>
-                </HStack>
-              </Button>
-            </VStack>
-          )}
         </ModalBody>
 
-        {transactionSteps.currentStep ? (
+        {transactionSteps.currentStep || isPoolInitialized ? (
           <ActionModalFooter
             currentStep={transactionSteps.currentStep}
             isSuccess={isPoolInitialized}
-            returnAction={redirectToPoolPage}
-            returnLabel="View pool page"
+            successActions={
+              <VStack spacing="ms" w="full">
+                <Button
+                  onClick={() => window.open(poolPath, '_blank', 'noopener,noreferrer')}
+                  size="lg"
+                  variant="primary"
+                  w="full"
+                >
+                  View pool page
+                </Button>
+                <Button onClick={handleReset} size="lg" variant="secondary" w="full">
+                  Create another pool
+                </Button>
+              </VStack>
+            }
             urlTxHash={urlTxHash}
           />
         ) : null}
