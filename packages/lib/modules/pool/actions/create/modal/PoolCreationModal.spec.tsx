@@ -108,7 +108,11 @@ describe('PoolCreationModal', () => {
     mockState.poolAddress = POOL_ADDRESS
     mockState.initPoolTxHash = undefined
     mockState.urlTxHash = undefined
-    mockUseIsPoolInitialized.mockReturnValue({ isPoolInitialized: false })
+
+    mockUseIsPoolInitialized.mockReturnValue({
+      isPoolInitialized: false,
+      isLoadingPoolInitialized: false,
+    })
   })
 
   it('renders a single View pool page button and Create another pool button after initialization', () => {
@@ -204,17 +208,162 @@ describe('PoolCreationModal', () => {
   })
 
   it('resets a stale initialized pool when the modal is mounted closed', () => {
-    mockUseIsPoolInitialized.mockReturnValue({ isPoolInitialized: true })
+    mockUseIsPoolInitialized.mockReturnValue({
+      isPoolInitialized: true,
+      isLoadingPoolInitialized: false,
+    })
+
     const onClose = vi.fn()
+    const onOpen = vi.fn()
 
     render(
       <ChakraProvider>
-        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={vi.fn()} />
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
       </ChakraProvider>
     )
 
     expect(mockResetTransactionSteps).toHaveBeenCalledTimes(1)
     expect(mockResetPoolCreationForm).toHaveBeenCalledTimes(1)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('resets a stale initialized pool once its initial on-chain check resolves while closed', () => {
+    mockUseIsPoolInitialized.mockReturnValue({
+      isPoolInitialized: false,
+      isLoadingPoolInitialized: true,
+    })
+
+    const onClose = vi.fn()
+    const onOpen = vi.fn()
+
+    const { rerender } = render(
+      <ChakraProvider>
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    expect(mockResetTransactionSteps).not.toHaveBeenCalled()
+    expect(mockResetPoolCreationForm).not.toHaveBeenCalled()
+    expect(onOpen).not.toHaveBeenCalled()
+
+    mockUseIsPoolInitialized.mockReturnValue({
+      isPoolInitialized: true,
+      isLoadingPoolInitialized: false,
+    })
+
+    rerender(
+      <ChakraProvider>
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    expect(mockResetTransactionSteps).toHaveBeenCalledTimes(1)
+    expect(mockResetPoolCreationForm).toHaveBeenCalledTimes(1)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('reopens the modal instead of resetting when seeding completes while the modal is closed', () => {
+    mockUseIsPoolInitialized.mockReturnValue({
+      isPoolInitialized: false,
+      isLoadingPoolInitialized: false,
+    })
+
+    const onClose = vi.fn()
+    const onOpen = vi.fn()
+
+    const { rerender } = render(
+      <ChakraProvider>
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    // User opens the modal, starts seeding, and dismisses the modal before confirmation
+    rerender(
+      <ChakraProvider>
+        <PoolCreationModal isOpen onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(mockResetPoolCreationForm).not.toHaveBeenCalled()
+
+    rerender(
+      <ChakraProvider>
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    // Seeding transaction confirms while the modal is closed
+    mockUseIsPoolInitialized.mockReturnValue({
+      isPoolInitialized: true,
+      isLoadingPoolInitialized: false,
+    })
+
+    rerender(
+      <ChakraProvider>
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(mockResetTransactionSteps).not.toHaveBeenCalled()
+    expect(mockResetPoolCreationForm).not.toHaveBeenCalled()
+
+    // Once reopened, dismissing the success screen resets cleanly and does not reopen
+    rerender(
+      <ChakraProvider>
+        <PoolCreationModal isOpen onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    rerender(
+      <ChakraProvider>
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    expect(mockResetTransactionSteps).toHaveBeenCalledTimes(1)
+    expect(mockResetPoolCreationForm).toHaveBeenCalledTimes(1)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('reopens the modal instead of resetting when a pool deployed in this session initializes while closed', () => {
+    mockState.poolAddress = undefined
+
+    mockUseIsPoolInitialized.mockReturnValue({
+      isPoolInitialized: false,
+      isLoadingPoolInitialized: false,
+    })
+
+    const onClose = vi.fn()
+    const onOpen = vi.fn()
+
+    const { rerender } = render(
+      <ChakraProvider>
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    // Pool is deployed and initialized during this session while the modal is closed
+    mockState.poolAddress = POOL_ADDRESS
+
+    mockUseIsPoolInitialized.mockReturnValue({
+      isPoolInitialized: true,
+      isLoadingPoolInitialized: false,
+    })
+
+    rerender(
+      <ChakraProvider>
+        <PoolCreationModal isOpen={false} onClose={onClose} onOpen={onOpen} />
+      </ChakraProvider>
+    )
+
+    expect(onOpen).toHaveBeenCalledTimes(1)
+    expect(mockResetTransactionSteps).not.toHaveBeenCalled()
+    expect(mockResetPoolCreationForm).not.toHaveBeenCalled()
   })
 
   it('resets only once even if the modal closes before poolAddress clears', () => {

@@ -37,6 +37,7 @@ type PoolCreationModalProps = {
 export function PoolCreationModal({
   isOpen,
   onClose,
+  onOpen,
   finalFocusRef,
   ...rest
 }: PoolCreationModalProps & Omit<ModalProps, 'children'>) {
@@ -61,7 +62,14 @@ export function PoolCreationModal({
     initPoolInput,
   })
 
-  const { isPoolInitialized } = useIsPoolInitialized({ chainId, poolAddress, poolType })
+  const { isPoolInitialized, isLoadingPoolInitialized } = useIsPoolInitialized({
+    chainId,
+    poolAddress,
+    poolType,
+  })
+
+  const mountedPoolAddressRef = useRef<Address | undefined>(poolAddress)
+  const hasResolvedInitialCheckRef = useRef(false)
   const resetPoolAddressRef = useRef<Address | undefined>(undefined)
 
   const handleReset = () => {
@@ -80,15 +88,21 @@ export function PoolCreationModal({
   }
 
   useEffect(() => {
-    if (
-      poolAddress &&
-      isPoolInitialized &&
-      !isOpen &&
-      resetPoolAddressRef.current !== poolAddress
-    ) {
+    if (!poolAddress || isLoadingPoolInitialized) return
+
+    const isInitialCheckForMountedPool =
+      !hasResolvedInitialCheckRef.current && mountedPoolAddressRef.current === poolAddress
+
+    hasResolvedInitialCheckRef.current = true
+
+    if (!isPoolInitialized || isOpen || resetPoolAddressRef.current === poolAddress) return
+
+    if (isInitialCheckForMountedPool) {
       handleReset()
+    } else {
+      onOpen()
     }
-  }, [poolAddress, isPoolInitialized, isOpen])
+  }, [poolAddress, isPoolInitialized, isLoadingPoolInitialized, isOpen])
 
   const poolPath = getPoolPath({
     id: poolAddress as Address,
