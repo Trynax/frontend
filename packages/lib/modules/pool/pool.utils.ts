@@ -1,3 +1,4 @@
+import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 import { TOTAL_APR_TYPES } from '@repo/lib/shared/hooks/useAprTooltip'
 import type {
   GqlPoolAprItem,
@@ -68,6 +69,12 @@ const slugToChainMap = new Map<string, AppChain>(
 
 export function tryGetChainSlug(chainSlug: string): AppChain | undefined {
   return slugToChainMap.get(chainSlug)
+}
+
+export function tryGetSupportedChainSlug(chainSlug: string): GqlChain | undefined {
+  const chain = tryGetChainSlug(chainSlug)
+  if (!chain || !PROJECT_CONFIG.supportedNetworks.includes(chain)) return undefined
+  return chain
 }
 
 export function getChainSlug(chainSlug: ChainSlug): AppChain {
