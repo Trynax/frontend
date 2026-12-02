@@ -6,7 +6,7 @@ import { NetworkSwitchButton, useChainSwitch } from '@repo/lib/modules/web3/useC
 import { GenericError } from '@repo/lib/shared/components/errors/GenericError'
 import { getGqlChain } from '@repo/lib/config/app.config'
 import { TransactionTimeoutError } from '@repo/lib/shared/components/errors/TransactionTimeoutError'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ensureError } from '@repo/lib/shared/utils/errors'
 import { LabelWithIcon } from '@repo/lib/shared/components/btns/button-group/LabelWithIcon'
 import { getTransactionButtonLabel } from './transaction-button.helpers'
@@ -27,21 +27,28 @@ interface Props {
 export function TransactionStepButton({ step }: Props) {
   const { chainId, simulation, labels, executeAsync } = step
   const [executionError, setExecutionError] = useState<Error>()
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const isSubmittingRef = useRef(false)
   const [safeTxDetails, setSafeTxDetails] = useState<GatewayTransactionDetails | undefined>()
   const { isConnected } = useUserAccount()
   const isSafeAccount = useIsSafeAccount()
   const { shouldChangeNetwork } = useChainSwitch(chainId)
   const transactionState = getTransactionState(step)
 
+  const isComplete = step.isComplete
+    ? step.isComplete()
+    : transactionState === TransactionState.Completed
+
+  // Keep the button locked after a tx confirms while onSuccess (e.g. allowance refetch) settles
+  const isFinalizingCompletion = transactionState === TransactionState.Completed && !isComplete
+
   const isButtonLoading =
+    isSubmitting ||
+    isFinalizingCompletion ||
     transactionState === TransactionState.Loading ||
     transactionState === TransactionState.Confirming ||
     transactionState === TransactionState.Preparing ||
     step.isSafeTxLoading
-
-  const isComplete = step.isComplete
-    ? step.isComplete()
-    : transactionState === TransactionState.Completed
 
   const hasSimulationError = simulation.isError
   const isIdle = isConnected && simulation.isStale && !simulation.data
@@ -52,21 +59,36 @@ export function TransactionStepButton({ step }: Props) {
   const toast = useToast()
 
   async function handleOnClick() {
+    if (isSubmittingRef.current || isButtonDisabled || !executeAsync) return
+
+    isSubmittingRef.current = true
+    setIsSubmitting(true)
     setExecutionError(undefined)
     toast.closeAll()
 
     try {
-      if (!executeAsync) return
       return await executeAsync()
     } catch (e: unknown) {
       setExecutionError(ensureError(e))
+    } finally {
+      isSubmittingRef.current = false
+      setIsSubmitting(false)
     }
   }
 
   function getButtonLabel() {
     if (executionError) return labels.init
+
+    const effectiveTransactionState =
+      isSubmitting &&
+      (transactionState === TransactionState.Ready || transactionState === TransactionState.Error)
+        ? TransactionState.Loading
+        : isFinalizingCompletion
+          ? TransactionState.Confirming
+          : transactionState
+
     return getTransactionButtonLabel({
-      transactionState,
+      transactionState: effectiveTransactionState,
       labels,
       isStepComplete: step.isComplete,
       isSmartAccount: isSafeAccount,
@@ -139,6 +161,8 @@ function TransactionError({ step }: Props) {
 
   const executionError = step.execution.error
   if (executionError) return <GenericError error={executionError} />
+
+  if (step.safeTxError) return <GenericError error={step.safeTxError} />
 
   const resultError = step.result.error
 

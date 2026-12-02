@@ -23,7 +23,14 @@ export function ManagedTransactionButton({
 
   useEffect(() => {
     params.onTransactionChange(transaction)
-  }, [id, transaction.execution.status, transaction.simulation.status, transaction.result.status])
+  }, [
+    id,
+    transaction.execution.status,
+    transaction.execution.error,
+    transaction.simulation.status,
+    transaction.result.status,
+    transaction.safeTxError,
+  ])
 
   return <TransactionStepButton step={{ labels: params.labels, ...transaction }} />
 }
@@ -36,7 +43,14 @@ export function ManagedSendTransactionButton({
 
   useEffect(() => {
     params.onTransactionChange(transaction)
-  }, [id, transaction.execution.status, transaction.simulation.status, transaction.result.status])
+  }, [
+    id,
+    transaction.execution.status,
+    transaction.execution.error,
+    transaction.simulation.status,
+    transaction.result.status,
+    transaction.safeTxError,
+  ])
 
   return <TransactionStepButton step={{ labels: params.labels, ...transaction }} />
 }
@@ -49,7 +63,14 @@ export function ManagedErc20TransactionButton({
 
   useEffect(() => {
     params.onTransactionChange(transaction)
-  }, [id, transaction.execution.status, transaction.simulation.status, transaction.result.status])
+  }, [
+    id,
+    transaction.execution.status,
+    transaction.execution.error,
+    transaction.simulation.status,
+    transaction.result.status,
+    transaction.safeTxError,
+  ])
 
   return (
     <TransactionStepButton

@@ -13,7 +13,7 @@ export const queryClient = new QueryClient({
   queryCache: new QueryCache({
     // Global handler for every react-query error
     onError: (error, query) => {
-      if (shouldIgnore(error.message, error.stack)) return
+      if (shouldIgnore(error.message, error.stack, query.queryKey)) return
       if (isSwapWithNoPathsError(error.message)) return
 
       let decodedRevert: unknown

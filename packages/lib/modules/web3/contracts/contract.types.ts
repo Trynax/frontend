@@ -20,6 +20,7 @@ export type TransactionBundle = {
   simulation: TransactionSimulation
   execution: TransactionExecution
   result: TransactionResult
+  safeTxError?: Error | null
 }
 
 export type AbiItem = Abi[number]
