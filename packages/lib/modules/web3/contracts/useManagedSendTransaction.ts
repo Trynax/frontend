@@ -121,12 +121,22 @@ export function useManagedSendTransaction({
         if (!enabled || !hasValidTarget) return
         if (!estimateGasQuery.data) return
 
+        const refreshedEstimate = await estimateGasQueryOriginal.refetch()
+
+        if (refreshedEstimate.isError || !refreshedEstimate.data) {
+          throw refreshedEstimate.error ?? new Error('Failed to estimate gas for transaction')
+        }
+
+        const gas = isMetaMaskOnMonad
+          ? refreshedEstimate.data
+          : BigInt(bn(refreshedEstimate.data).times(1.1).toFixed(0))
+
         return writeMutation.sendTransactionAsync({
           chainId,
           to: txConfig.to,
           data: txConfig.data,
           value: txConfig.value,
-          gas: estimateGasQuery.data,
+          gas,
         })
       }
     : undefined
