@@ -160,8 +160,14 @@ function isJsonRpcClientErrorEntry(entry: unknown): boolean {
   const error = (entry as { error?: unknown }).error
   if (!error || typeof error !== 'object' || Array.isArray(error)) return false
 
-  const code = (error as { code?: unknown }).code
-  return typeof code === 'number' && JSON_RPC_CLIENT_ERROR_CODES.has(code)
+  const { code, message } = error as { code?: unknown; message?: unknown }
+  if (typeof code !== 'number') return false
+  if (JSON_RPC_CLIENT_ERROR_CODES.has(code)) return true
+
+  // dRPC's typedrpc validator reports malformed method params with HTTP 400 + code -32601
+  // ("Mismatch type typedrpc.<Type>...") rather than -32602. Keep genuine Method Not Found
+  // -32601 errors at level 'error'.
+  return code === -32601 && typeof message === 'string' && message.startsWith('Mismatch type ')
 }
 
 function isJsonRpcClientErrorBody(responseText: string): boolean {
