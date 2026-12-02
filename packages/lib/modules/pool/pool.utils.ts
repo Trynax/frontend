@@ -12,7 +12,7 @@ import {
 } from '@repo/lib/shared/services/api/graphql-enums'
 import { Numberish, bn, fNum, isBnParseable } from '@repo/lib/shared/utils/numbers'
 import type BigNumber from 'bignumber.js'
-import { cloneDeep, invert } from 'lodash'
+import { cloneDeep } from 'lodash'
 import { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import { Address, formatUnits, parseUnits } from 'viem'
 import { TokenAmountHumanReadable } from '../tokens/token.types'
@@ -60,9 +60,18 @@ export const chainToSlugMap: Partial<Record<AppChain, ChainSlug>> = {
   [GqlChainValues.Monad]: ChainSlug.Monad,
 }
 
+const slugToChainMap = new Map<string, AppChain>(
+  Object.entries(chainToSlugMap).flatMap(([chain, slug]) =>
+    slug ? [[slug, chain as AppChain]] : []
+  )
+)
+
+export function tryGetChainSlug(chainSlug: string): AppChain | undefined {
+  return slugToChainMap.get(chainSlug)
+}
+
 export function getChainSlug(chainSlug: ChainSlug): AppChain {
-  const slugToChainMap = invert(chainToSlugMap) as Record<ChainSlug, AppChain>
-  const chain = slugToChainMap[chainSlug]
+  const chain = tryGetChainSlug(chainSlug)
   if (!chain) throw new Error(`Chain ${chainSlug} is not a valid chainName`)
   return chain
 }

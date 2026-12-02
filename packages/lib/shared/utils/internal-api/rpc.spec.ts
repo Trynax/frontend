@@ -331,4 +331,100 @@ describe('postRpcCall', () => {
       message: 'Fetch to https://lb.drpc.live/sepolia/[REDACTED] timed out',
     })
   })
+
+  it('logs upstream HTTP 400 at level warn while keeping 401/402/429/500 at level error', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'bad request' }), { status: 400 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'bad request' }), { status: 400 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'payment required' }), { status: 402 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'server error' }), { status: 500 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 })
+      )
+
+    // Standard RPC call path (eth_call) -> upstream 400 logs at warn
+    const badCallRes = await postRpcCall(
+      buildRpcRequest({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: ['malformed'] }),
+      'SEPOLIA' as GqlChain
+    )
+
+    expect(badCallRes.status).toBe(400)
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(errorSpy).not.toHaveBeenCalled()
+
+    expect(JSON.parse(warnSpy.mock.calls[0]?.[0] as string)).toMatchObject({
+      level: 'warn',
+      source: 'rpc-proxy',
+      chain: 'SEPOLIA',
+      status: 400,
+      rpcMethod: 'eth_call',
+      message: '[rpc-proxy] SEPOLIA HTTP 400',
+    })
+
+    // Cacheable parameterless chain read path (eth_blockNumber) -> upstream 400 logs at warn
+    const badBlockRes = await postRpcCall(
+      buildRpcRequest({ jsonrpc: '2.0', id: 2, method: 'eth_blockNumber', params: [] }),
+      'SEPOLIA' as GqlChain
+    )
+
+    expect(badBlockRes.status).toBe(400)
+    expect(warnSpy).toHaveBeenCalledTimes(2)
+    expect(errorSpy).not.toHaveBeenCalled()
+
+    expect(JSON.parse(warnSpy.mock.calls[1]?.[0] as string)).toMatchObject({
+      level: 'warn',
+      source: 'rpc-proxy',
+      chain: 'SEPOLIA',
+      status: 400,
+      rpcMethod: 'eth_blockNumber',
+      message: '[rpc-proxy] SEPOLIA HTTP 400',
+    })
+
+    // Standard path: 401, 402, 429, 500 stay at level error
+    for (const expectedStatus of [401, 402, 429, 500]) {
+      const res = await postRpcCall(
+        buildRpcRequest({ jsonrpc: '2.0', id: expectedStatus, method: 'eth_call', params: [] }),
+        'SEPOLIA' as GqlChain
+      )
+
+      expect(res.status).toBe(expectedStatus)
+    }
+
+    // Cacheable path: 429 stays at level error
+    const blockRateLimitedRes = await postRpcCall(
+      buildRpcRequest({ jsonrpc: '2.0', id: 3, method: 'eth_gasPrice', params: [] }),
+      'SEPOLIA' as GqlChain
+    )
+
+    expect(blockRateLimitedRes.status).toBe(429)
+    expect(warnSpy).toHaveBeenCalledTimes(2)
+    expect(errorSpy).toHaveBeenCalledTimes(5)
+
+    const loggedErrors = errorSpy.mock.calls.map(call => JSON.parse(call[0] as string))
+
+    expect(loggedErrors.map(entry => ({ level: entry.level, status: entry.status }))).toEqual([
+      { level: 'error', status: 401 },
+      { level: 'error', status: 402 },
+      { level: 'error', status: 429 },
+      { level: 'error', status: 500 },
+      { level: 'error', status: 429 },
+    ])
+  })
 })

@@ -377,7 +377,7 @@ export async function postRpcCall(request: NextRequest, chain: GqlChain): Promis
 
       if (outcome.status < 200 || outcome.status >= 300) {
         logServerEvent({
-          level: 'error',
+          level: outcome.status === 400 ? 'warn' : 'error',
           source: 'rpc-proxy',
           status: outcome.status,
           chain,
@@ -410,7 +410,7 @@ export async function postRpcCall(request: NextRequest, chain: GqlChain): Promis
 
     if (!rpcResponse.ok) {
       logServerEvent({
-        level: 'error',
+        level: rpcResponse.status === 400 ? 'warn' : 'error',
         source: 'rpc-proxy',
         status: rpcResponse.status,
         chain,
