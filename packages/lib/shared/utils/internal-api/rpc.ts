@@ -38,6 +38,8 @@ const CACHEABLE_CHAIN_METHODS = new Set<string>([
   'eth_maxPriorityFeePerGas',
 ])
 
+const JSON_RPC_CLIENT_ERROR_CODES = new Set<number>([-32700, -32600, -32602])
+
 export const RPC_RATE_LIMIT_PER_IP = 60
 export const RPC_RATE_LIMIT_GLOBAL = 600
 
@@ -152,6 +154,37 @@ async function readStreamedBodyWithCap(
   return { ok: true, text: new TextDecoder().decode(combined) }
 }
 
+function isJsonRpcClientErrorEntry(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false
+
+  const error = (entry as { error?: unknown }).error
+  if (!error || typeof error !== 'object' || Array.isArray(error)) return false
+
+  const code = (error as { code?: unknown }).code
+  return typeof code === 'number' && JSON_RPC_CLIENT_ERROR_CODES.has(code)
+}
+
+function isJsonRpcClientErrorBody(responseText: string): boolean {
+  try {
+    const parsed = JSON.parse(responseText) as unknown
+
+    if (Array.isArray(parsed)) {
+      if (parsed.length === 0) return false
+
+      if (!parsed.every(item => item && typeof item === 'object' && !Array.isArray(item))) {
+        return false
+      }
+
+      const errorEntries = parsed.filter(item => 'error' in (item as Record<string, unknown>))
+      return errorEntries.length > 0 && errorEntries.every(isJsonRpcClientErrorEntry)
+    }
+
+    return isJsonRpcClientErrorEntry(parsed)
+  } catch {
+    return false
+  }
+}
+
 function normalizeJsonRpcId(id: unknown): string | number | null {
   return typeof id === 'number' || typeof id === 'string' ? id : null
 }
@@ -178,7 +211,24 @@ function validateJsonRpcPayload(parsed: unknown): Response | null {
       return createBadRequestResponse('Invalid JSON-RPC request body')
     }
 
-    const record = item as { id?: unknown; method?: unknown; params?: unknown }
+    const record = item as { jsonrpc?: unknown; id?: unknown; method?: unknown; params?: unknown }
+
+    if (record.jsonrpc !== '2.0') {
+      return createBadRequestResponse('Invalid JSON-RPC version')
+    }
+
+    if (
+      record.id !== undefined &&
+      record.id !== null &&
+      typeof record.id !== 'string' &&
+      typeof record.id !== 'number'
+    ) {
+      return createBadRequestResponse('Invalid JSON-RPC request id')
+    }
+
+    if (record.params !== undefined && !Array.isArray(record.params)) {
+      return createBadRequestResponse('Invalid JSON-RPC request params')
+    }
 
     if (typeof record.method !== 'string' || record.method.trim().length === 0) {
       return createBadRequestResponse('Invalid JSON-RPC request method')
@@ -409,8 +459,11 @@ export async function postRpcCall(request: NextRequest, chain: GqlChain): Promis
     const responseText = await rpcResponse.text()
 
     if (!rpcResponse.ok) {
+      const level =
+        rpcResponse.status === 400 && isJsonRpcClientErrorBody(responseText) ? 'warn' : 'error'
+
       logServerEvent({
-        level: 'error',
+        level,
         source: 'rpc-proxy',
         status: rpcResponse.status,
         chain,

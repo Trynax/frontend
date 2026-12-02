@@ -1,5 +1,9 @@
 import { Pool, PoolVariant } from '@repo/lib/modules/pool/pool.types'
-import { ChainSlug, getChainSlug, getPoolTypeLabel } from '@repo/lib/modules/pool/pool.utils'
+import {
+  ChainSlug,
+  getPoolTypeLabel,
+  tryGetSupportedChainSlug,
+} from '@repo/lib/modules/pool/pool.utils'
 import { PropsWithChildren, Suspense } from 'react'
 import { PoolDetailSkeleton } from '@repo/lib/modules/pool/PoolDetail/PoolDetailSkeleton'
 import { getApolloServerClient } from '@repo/lib/shared/services/api/apollo-server.client'
@@ -27,6 +31,8 @@ export async function generatePoolMetadata({
   chain,
   variant,
 }: PoolLayoutProps): Promise<PoolMetadata> {
+  if (!tryGetSupportedChainSlug(chain)) return { metadata: {} }
+
   const { data } = await getPoolQuery(getApolloServerClient(), chain, id)
 
   const pool = data?.pool
@@ -48,7 +54,11 @@ export async function generatePoolMetadata({
 }
 
 export async function PoolLayout({ id, chain, variant, children }: PoolLayoutProps) {
-  const _chain = getChainSlug(chain)
+  const _chain = tryGetSupportedChainSlug(chain)
+
+  if (!_chain) {
+    notFound()
+  }
 
   const { data, error } = await getPoolQuery(getApolloServerClient(), chain, id)
 

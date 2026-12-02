@@ -36,7 +36,7 @@ describe('proxy and instrumentation Server Action probe handling', () => {
     expect(await response.text()).toBe('Invalid Server Action request.')
   })
 
-  it('ignores malformed Server Action scanner errors in onRequestError', () => {
+  it('ignores malformed Server Action and router state header scanner errors in onRequestError', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     onRequestError(
@@ -46,6 +46,17 @@ describe('proxy and instrumentation Server Action probe handling', () => {
         routerKind: 'App Router',
         routePath: '/pools',
         routeType: 'action',
+        revalidateReason: undefined,
+      }
+    )
+
+    onRequestError(
+      new Error('The router state header was sent but could not be parsed.'),
+      { path: '/pools', method: 'GET', headers: { 'next-router-state-tree': 'malformed' } },
+      {
+        routerKind: 'App Router',
+        routePath: '/pools',
+        routeType: 'render',
         revalidateReason: undefined,
       }
     )
