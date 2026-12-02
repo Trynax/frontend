@@ -1,16 +1,18 @@
 import { TransactionLabels } from '@repo/lib/modules/transactions/transaction-steps/lib'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { Address, Hex } from 'viem'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useManagedSendTransaction } from './useManagedSendTransaction'
 
 const useEstimateGasMock = vi.fn()
+const usePublicClientMock = vi.fn()
 const useSendTransactionMock = vi.fn()
 const useWaitForTransactionReceiptMock = vi.fn()
 const useUserAccountMock = vi.fn()
 
 vi.mock('wagmi', () => ({
   useEstimateGas: (...args: unknown[]) => useEstimateGasMock(...args),
+  usePublicClient: (...args: unknown[]) => usePublicClientMock(...args),
   useSendTransaction: (...args: unknown[]) => useSendTransactionMock(...args),
   useWaitForTransactionReceipt: (...args: unknown[]) => useWaitForTransactionReceiptMock(...args),
 }))
@@ -28,7 +30,7 @@ vi.mock('../useChainSwitch', () => ({
 }))
 
 vi.mock('../safe.hooks', () => ({
-  useTxHash: () => ({ txHash: undefined, isSafeTxLoading: false }),
+  useTxHash: () => ({ txHash: undefined, isSafeTxLoading: false, safeTxError: null }),
 }))
 
 vi.mock('../../transactions/RecentTransactionsProvider', () => ({
@@ -45,6 +47,7 @@ vi.mock('./useOnTransactionConfirmation', () => ({
 
 const ROUTER_ADDRESS = '0x5c6fb490bdfd3246eb0bb062c168deed40d9075f' as Address
 const USER_ADDRESS = '0x3B7D260597A3e3f90274563a9e481618C6B951Eb' as Address
+const OTHER_ADDRESS = '0x1111111111111111111111111111111111111111' as Address
 
 const DEFAULT_LABELS: TransactionLabels = {
   init: 'Seed pool liquidity',
@@ -53,8 +56,10 @@ const DEFAULT_LABELS: TransactionLabels = {
 }
 
 describe('useManagedSendTransaction', () => {
+  const estimateGasRpcMock = vi.fn()
   const refetchEstimateGasMock = vi.fn()
   const sendTransactionAsyncMock = vi.fn()
+  const resetMutationMock = vi.fn()
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -64,10 +69,10 @@ describe('useManagedSendTransaction', () => {
       connector: { id: 'frame' },
     })
 
-    refetchEstimateGasMock.mockResolvedValue({
-      isError: false,
-      error: null,
-      data: 500_000n,
+    estimateGasRpcMock.mockResolvedValue(500_000n)
+
+    usePublicClientMock.mockReturnValue({
+      estimateGas: estimateGasRpcMock,
     })
 
     useEstimateGasMock.mockReturnValue({
@@ -90,6 +95,7 @@ describe('useManagedSendTransaction', () => {
       data: undefined,
       error: null,
       sendTransactionAsync: sendTransactionAsyncMock,
+      reset: resetMutationMock,
     })
 
     useWaitForTransactionReceiptMock.mockReturnValue({
@@ -102,7 +108,7 @@ describe('useManagedSendTransaction', () => {
     })
   })
 
-  it('re-estimates gas before sending and uses the fresh buffered estimate', async () => {
+  it('re-estimates gas via publicClient before sending and passes explicit account and buffered gas', async () => {
     const { result } = renderHook(() =>
       useManagedSendTransaction({
         labels: DEFAULT_LABELS,
@@ -117,11 +123,19 @@ describe('useManagedSendTransaction', () => {
       })
     )
 
-    await result.current.executeAsync?.()
+    await act(async () => {
+      await result.current.executeAsync?.()
+    })
 
-    expect(refetchEstimateGasMock).toHaveBeenCalledTimes(1)
+    expect(estimateGasRpcMock).toHaveBeenCalledWith({
+      account: USER_ADDRESS,
+      to: ROUTER_ADDRESS,
+      data: '0x1234',
+      value: 0n,
+    })
 
     expect(sendTransactionAsyncMock).toHaveBeenCalledWith({
+      account: USER_ADDRESS,
       chainId: 8453,
       to: ROUTER_ADDRESS,
       data: '0x1234',
@@ -130,14 +144,10 @@ describe('useManagedSendTransaction', () => {
     })
   })
 
-  it('aborts before calling sendTransactionAsync when pre-flight gas re-estimation reverts', async () => {
-    const invalidNonceError = new Error('Execution reverted: custom error 0x756688fe')
-
-    refetchEstimateGasMock.mockResolvedValueOnce({
-      isError: true,
-      error: invalidNonceError,
-      data: undefined,
-    })
+  it('surfaces pre-send gas failure on execution without poisoning simulation.isError so retry works', async () => {
+    estimateGasRpcMock
+      .mockRejectedValueOnce(new Error('Transient RPC 502'))
+      .mockResolvedValueOnce(500_000n)
 
     const { result } = renderHook(() =>
       useManagedSendTransaction({
@@ -153,9 +163,150 @@ describe('useManagedSendTransaction', () => {
       })
     )
 
-    await expect(result.current.executeAsync?.()).rejects.toThrow('0x756688fe')
+    await act(async () => {
+      await expect(result.current.executeAsync?.()).rejects.toThrow('Transient RPC 502')
+    })
 
-    expect(refetchEstimateGasMock).toHaveBeenCalledTimes(1)
+    // Simulation remains healthy so the button stays retryable; error surfaces on execution
+    expect(result.current.simulation.isError).toBe(false)
+    expect(result.current.execution.isError).toBe(true)
+    expect(result.current.execution.error?.message).toBe('Transient RPC 502')
+    expect(sendTransactionAsyncMock).not.toHaveBeenCalled()
+
+    // Retrying clears the transient pre-send error and sends with the fresh estimate
+    await act(async () => {
+      await result.current.executeAsync?.()
+    })
+
+    expect(result.current.execution.isError).toBe(false)
+    expect(sendTransactionAsyncMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('surfaces error on execution without refetching simulation when publicClient is unavailable', async () => {
+    usePublicClientMock.mockReturnValue(undefined)
+
+    const { result, rerender } = renderHook(() =>
+      useManagedSendTransaction({
+        labels: DEFAULT_LABELS,
+        txConfig: {
+          chainId: 8453,
+          account: USER_ADDRESS,
+          to: ROUTER_ADDRESS,
+          data: '0x1234' as Hex,
+          value: 0n,
+        },
+        onTransactionChange: vi.fn(),
+      })
+    )
+
+    await act(async () => {
+      await expect(result.current.executeAsync?.()).rejects.toThrow(
+        'Public client unavailable for gas estimation'
+      )
+    })
+
+    expect(refetchEstimateGasMock).not.toHaveBeenCalled()
+    expect(result.current.simulation.isError).toBe(false)
+    expect(result.current.execution.isError).toBe(true)
+    expect(sendTransactionAsyncMock).not.toHaveBeenCalled()
+
+    // Once publicClient becomes available again, retrying succeeds
+    usePublicClientMock.mockReturnValue({ estimateGas: estimateGasRpcMock })
+    rerender()
+
+    await act(async () => {
+      await result.current.executeAsync?.()
+    })
+
+    expect(result.current.execution.isError).toBe(false)
+    expect(sendTransactionAsyncMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('aborts without sending if the connected account switches while gas estimation is pending', async () => {
+    let resolveEstimate!: (gas: bigint) => void
+
+    estimateGasRpcMock.mockImplementationOnce(
+      () =>
+        new Promise<bigint>(resolve => {
+          resolveEstimate = resolve
+        })
+    )
+
+    const { result, rerender } = renderHook(() =>
+      useManagedSendTransaction({
+        labels: DEFAULT_LABELS,
+        txConfig: {
+          chainId: 8453,
+          account: USER_ADDRESS,
+          to: ROUTER_ADDRESS,
+          data: '0x1234' as Hex,
+          value: 0n,
+        },
+        onTransactionChange: vi.fn(),
+      })
+    )
+
+    let pendingSend: Promise<unknown> | undefined
+
+    await act(async () => {
+      pendingSend = result.current.executeAsync?.()
+    })
+
+    // Switch active account while publicClient.estimateGas is still in flight
+    useUserAccountMock.mockReturnValue({
+      userAddress: OTHER_ADDRESS,
+      connector: { id: 'frame' },
+    })
+
+    rerender()
+
+    await act(async () => {
+      resolveEstimate(500_000n)
+      await pendingSend
+    })
+
+    expect(sendTransactionAsyncMock).not.toHaveBeenCalled()
+  })
+
+  it('aborts without sending if txConfig changes while gas estimation is pending', async () => {
+    let resolveEstimate!: (gas: bigint) => void
+
+    estimateGasRpcMock.mockImplementationOnce(
+      () =>
+        new Promise<bigint>(resolve => {
+          resolveEstimate = resolve
+        })
+    )
+
+    const { result, rerender } = renderHook(
+      ({ data }: { data: Hex }) =>
+        useManagedSendTransaction({
+          labels: DEFAULT_LABELS,
+          txConfig: {
+            chainId: 8453,
+            account: USER_ADDRESS,
+            to: ROUTER_ADDRESS,
+            data,
+            value: 0n,
+          },
+          onTransactionChange: vi.fn(),
+        }),
+      { initialProps: { data: '0x1234' as Hex } }
+    )
+
+    let pendingSend: Promise<unknown> | undefined
+
+    await act(async () => {
+      pendingSend = result.current.executeAsync?.()
+    })
+
+    rerender({ data: '0x5678' as Hex })
+
+    await act(async () => {
+      resolveEstimate(500_000n)
+      await pendingSend
+    })
+
     expect(sendTransactionAsyncMock).not.toHaveBeenCalled()
   })
 })

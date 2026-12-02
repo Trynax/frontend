@@ -37,14 +37,18 @@ export function useTxHash({ wagmiTxHash }: Props) {
   */
   const isSafeApp = useIsSafeApp()
 
-  const { isLoading: isSafeTxLoading, data: safeTxHash } = useSafeTxQuery({
+  const {
+    isLoading: isSafeTxLoading,
+    data: safeTxHash,
+    error: safeTxError,
+  } = useSafeTxQuery({
     enabled: isSafeApp,
     wagmiTxHash,
   })
 
   const txHash = isSafeApp ? safeTxHash : wagmiTxHash
 
-  return { txHash, isSafeTxLoading }
+  return { txHash, isSafeTxLoading, safeTxError: isSafeApp ? safeTxError : null }
 }
 
 export function useSafeAppLink() {

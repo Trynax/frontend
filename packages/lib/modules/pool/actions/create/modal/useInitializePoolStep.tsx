@@ -17,9 +17,16 @@ import { SignatureState } from '@repo/lib/modules/web3/signatures/signature.help
 
 export const initializePoolStepId = 'initialize-pool'
 
-const PERMIT2_INVALID_NONCE_SELECTOR = '0x756688fe'
+const STALE_PERMIT2_ERROR_MARKERS = [
+  '0x756688fe', // InvalidNonce()
+  'invalidnonce',
+  '0xd81b2f2e', // AllowanceExpired(uint256)
+  'allowanceexpired',
+  '0xcd21db4f', // SignatureExpired(uint256)
+  'signatureexpired',
+]
 
-export function isPermit2InvalidNonceError(error: unknown): boolean {
+export function isStalePermit2Error(error: unknown): boolean {
   let current: unknown = error
   const visited = new Set<unknown>()
 
@@ -48,7 +55,7 @@ export function isPermit2InvalidNonceError(error: unknown): boolean {
       .join(' ')
       .toLowerCase()
 
-    if (parts.includes(PERMIT2_INVALID_NONCE_SELECTOR) || parts.includes('invalidnonce')) {
+    if (STALE_PERMIT2_ERROR_MARKERS.some(marker => parts.includes(marker))) {
       return true
     }
 
@@ -118,9 +125,9 @@ export function useInitializePoolStep({
       const refreshed = await refetchIsPoolInitialized()
       if (cancelled || refreshed.data) return
 
-      // If a Permit2 signature was already consumed (InvalidNonce) or the init tx reverted
-      // on-chain, invalidate the stale signature so the user re-signs with fresh nonces.
-      if (permit2Signature && (isPermit2InvalidNonceError(txError) || isResultError)) {
+      // If a Permit2 signature was consumed/expired (InvalidNonce, AllowanceExpired,
+      // SignatureExpired) or the init tx reverted on-chain, clear it so the user re-signs.
+      if (permit2Signature && (isStalePermit2Error(txError) || isResultError)) {
         setPermit2Signature?.(undefined)
         setSignPermit2State?.(SignatureState.Ready)
       }

@@ -102,6 +102,22 @@ describe('getTransactionState', () => {
     expect(getTransactionState(bundle)).toBe(TransactionState.Confirming)
   })
 
+  it('returns Error when a Safe transaction lookup fails even if execution.data holds the Safe proposal hash', () => {
+    const bundle = makeManagedResult({
+      execution: {
+        status: 'success',
+        isPending: false,
+        isError: false,
+        data: '0xsafeproposalhash',
+        error: null,
+        reset: vi.fn(),
+      } as unknown as ManagedResult['execution'],
+      safeTxError: new Error('Error polling Safe tx: Safe transaction was cancelled'),
+    })
+
+    expect(getTransactionState(bundle)).toBe(TransactionState.Error)
+  })
+
   it('returns Ready when there is no txHash and nothing is loading or errored', () => {
     expect(getTransactionState(makeManagedResult())).toBe(TransactionState.Ready)
   })
@@ -199,5 +215,27 @@ describe('TransactionStepButton', () => {
 
     expect(executeAsync).toHaveBeenCalledTimes(1)
     expect(button).not.toBeDisabled()
+  })
+
+  it('renders safeTxError and unlocks the button when a Safe transaction is cancelled or fails', () => {
+    const step = {
+      labels: DEFAULT_LABELS,
+      ...makeManagedResult({
+        execution: {
+          status: 'success',
+          isPending: false,
+          isError: false,
+          data: '0xsafeproposalhash',
+          error: null,
+          reset: vi.fn(),
+        } as unknown as ManagedResult['execution'],
+        safeTxError: new Error('Error polling Safe tx: Safe transaction was cancelled'),
+      }),
+    }
+
+    renderWithChakra(<TransactionStepButton step={step} />)
+
+    expect(screen.getByText(/Safe transaction was cancelled/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve USDC' })).not.toBeDisabled()
   })
 })

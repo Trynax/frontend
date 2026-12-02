@@ -182,11 +182,16 @@ export function getTransactionState(transactionBundle?: TransactionBundle): Tran
     return TransactionState.Confirming
   }
 
-  if (!simulation.isError && !execution.isError && !execution.data) {
+  if (
+    !simulation.isError &&
+    !execution.isError &&
+    !transactionBundle.safeTxError &&
+    !execution.data
+  ) {
     return TransactionState.Ready
   }
 
-  if (simulation.isError || execution.isError || result.isError) {
+  if (simulation.isError || execution.isError || result.isError || transactionBundle.safeTxError) {
     return TransactionState.Error
   }
 

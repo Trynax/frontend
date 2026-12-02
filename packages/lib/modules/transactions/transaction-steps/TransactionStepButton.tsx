@@ -80,7 +80,8 @@ export function TransactionStepButton({ step }: Props) {
     if (executionError) return labels.init
 
     const effectiveTransactionState =
-      isSubmitting && transactionState === TransactionState.Ready
+      isSubmitting &&
+      (transactionState === TransactionState.Ready || transactionState === TransactionState.Error)
         ? TransactionState.Loading
         : isFinalizingCompletion
           ? TransactionState.Confirming
@@ -160,6 +161,8 @@ function TransactionError({ step }: Props) {
 
   const executionError = step.execution.error
   if (executionError) return <GenericError error={executionError} />
+
+  if (step.safeTxError) return <GenericError error={step.safeTxError} />
 
   const resultError = step.result.error
 

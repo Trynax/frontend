@@ -6,7 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { createElement, ReactNode } from 'react'
 import { Address, Hex } from 'viem'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { isPermit2InvalidNonceError, useInitializePoolStep } from './useInitializePoolStep'
+import { isStalePermit2Error, useInitializePoolStep } from './useInitializePoolStep'
 
 const refetchIsPoolInitializedMock = vi.fn()
 const useInitializePoolBuildCallMock = vi.fn()
@@ -71,15 +71,23 @@ function makeErroredTransaction({
   } as unknown as ManagedResult
 }
 
-describe('isPermit2InvalidNonceError', () => {
-  it('detects Permit2 InvalidNonce selector and error name across nested causes', () => {
-    expect(isPermit2InvalidNonceError(new Error('custom error 0x756688fe'))).toBe(true)
+describe('isStalePermit2Error', () => {
+  it('detects InvalidNonce, AllowanceExpired, and SignatureExpired selectors and names across nested causes', () => {
+    expect(isStalePermit2Error(new Error('custom error 0x756688fe'))).toBe(true)
+    expect(isStalePermit2Error({ cause: { shortMessage: 'Permit2: InvalidNonce()' } })).toBe(true)
+    expect(isStalePermit2Error(new Error('execution reverted: 0xd81b2f2e'))).toBe(true)
 
-    expect(isPermit2InvalidNonceError({ cause: { shortMessage: 'Permit2: InvalidNonce()' } })).toBe(
-      true
-    )
+    expect(
+      isStalePermit2Error({ cause: { shortMessage: 'Permit2: AllowanceExpired(uint256)' } })
+    ).toBe(true)
 
-    expect(isPermit2InvalidNonceError(new Error('UserRejectedRequestError'))).toBe(false)
+    expect(isStalePermit2Error(new Error('custom error 0xcd21db4f'))).toBe(true)
+
+    expect(
+      isStalePermit2Error({ cause: { shortMessage: 'Permit2: SignatureExpired(uint256)' } })
+    ).toBe(true)
+
+    expect(isStalePermit2Error(new Error('UserRejectedRequestError'))).toBe(false)
   })
 })
 
@@ -171,6 +179,35 @@ describe('useInitializePoolStep error recovery', () => {
       element.props.onTransactionChange(
         makeErroredTransaction({
           simulationError: new Error('Execution reverted: custom error 0x756688fe'),
+        })
+      )
+    })
+
+    await waitFor(() => expect(setPermit2SignatureMock).toHaveBeenCalledWith(undefined))
+    expect(setSignPermit2StateMock).toHaveBeenCalledWith(SignatureState.Ready)
+  })
+
+  it('clears expired Permit2 signature on AllowanceExpired pre-send error when pool is uninitialized', async () => {
+    refetchIsPoolInitializedMock.mockResolvedValueOnce({ data: false })
+
+    const { result } = renderHook(
+      () =>
+        useInitializePoolStep({
+          initPoolInput: INIT_INPUT,
+          poolAddress: POOL_ADDRESS,
+          poolType: PoolType.Stable,
+        }),
+      { wrapper }
+    )
+
+    const element = result.current.renderAction() as {
+      props: { onTransactionChange: (tx: ManagedResult) => void }
+    }
+
+    act(() => {
+      element.props.onTransactionChange(
+        makeErroredTransaction({
+          executionError: new Error('Execution reverted: custom error 0xd81b2f2e'),
         })
       )
     })
