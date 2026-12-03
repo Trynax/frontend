@@ -6,7 +6,7 @@ import { PoolIssue } from '../modules/pool/alerts/pool-issues/PoolIssue.type'
 import { SupportedWrapHandler } from '../modules/swap/swap.types'
 import { PartnerVariant, PoolDisplayType, PoolFilterType } from '../modules/pool/pool.types'
 import { AppLink } from '../shared/components/navs/useNav'
-import { LinkSection } from '../shared/components/navs/footer.types'
+import { FooterAttribution, LinkSection } from '../shared/components/navs/footer.types'
 import { NetworkConfigs } from './networks'
 
 type TokenInfo = {
@@ -202,7 +202,10 @@ export interface ProjectConfig {
   delegateOwner: Address
   options: OptionsConfig
   links: Links
-  footer: { linkSections: LinkSection[] }
+  footer: {
+    linkSections: LinkSection[]
+    attribution?: FooterAttribution
+  }
   cowSupportedNetworks: AppChain[]
   networksForProtocolStats?: GqlChain[]
   partnerCards?: PartnerCard[]

@@ -5,8 +5,10 @@ import { GithubIcon } from '../icons/social/GithubIcon'
 import { YoutubeIcon } from '../icons/social/YoutubeIcon'
 import { TelegramIcon } from '../icons/social/TelegramIcon'
 import { WebsiteIcon } from '../icons/social/WebsiteIcon'
+import { DefiLlamaIcon } from '../icons/social/DefiLlamaIcon'
 
-export type IconType = 'x' | 'discord' | 'medium' | 'github' | 'youtube' | 'tg' | 'website'
+export type IconType =
+  'x' | 'discord' | 'medium' | 'github' | 'youtube' | 'tg' | 'website' | 'defillama'
 
 export function SocialIcon({
   iconType,
@@ -30,6 +32,8 @@ export function SocialIcon({
       return <TelegramIcon size={size} />
     case 'website':
       return <WebsiteIcon size={size} />
+    case 'defillama':
+      return <DefiLlamaIcon size={size} />
     default:
       return null
   }

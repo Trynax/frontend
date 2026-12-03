@@ -63,22 +63,26 @@ export const ProjectConfigFrontier: ProjectConfig = {
     socialLinks: [
       {
         iconType: 'x',
+        label: 'X',
         href: 'https://x.com/frontier_fi',
       },
       {
         iconType: 'github',
+        label: 'GitHub',
         href: 'https://github.com/frontier-fi/',
       },
+      {
+        iconType: 'defillama',
+        label: 'DefiLlama',
+        href: 'https://defillama.com/protocol/frontier-finance',
+      },
     ],
-    legalLinks: [
-      { label: '3rd party services', href: '/3rd-party-services' },
-      { label: 'Risks', href: '/risks' },
-    ],
+    legalLinks: [],
   },
   footer: {
     linkSections: [
       {
-        title: 'Build on Frontier Finance',
+        title: 'Build',
         links: [
           { label: 'Home', href: '/' },
           { label: 'Docs', href: 'https://docs.balancer.fi', isExternal: true },
@@ -90,14 +94,27 @@ export const ProjectConfigFrontier: ProjectConfig = {
         ],
       },
       {
-        title: 'Use Frontier Finance',
+        title: 'Use',
         links: [
           { label: 'Explore pools', href: '/pools' },
           { label: 'Swap tokens', href: '/swap' },
           { label: 'View portfolio', href: '/portfolio' },
         ],
       },
+      {
+        title: 'Info',
+        links: [
+          { label: 'Status', href: 'https://status.frontier.fi', isExternal: true },
+          { label: '3rd party services', href: '/3rd-party-services' },
+          { label: 'Risks', href: '/risks' },
+        ],
+      },
     ],
+    attribution: {
+      label: 'Built by',
+      name: 'MAXYZ',
+      href: 'https://maxyz.xyz',
+    },
   },
   cowSupportedNetworks: [],
   partnerCards: [],
