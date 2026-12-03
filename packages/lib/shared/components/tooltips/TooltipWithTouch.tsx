@@ -1,5 +1,5 @@
 import { Tooltip, Box, TooltipProps } from '@chakra-ui/react'
-import { useRef, useState } from 'react'
+import { KeyboardEvent, useRef, useState } from 'react'
 
 type TooltipWithTouchProps = TooltipProps & {
   fullWidth?: boolean
@@ -16,6 +16,13 @@ export function TooltipWithTouch({
   const [isLabelOpen, setIsLabelOpen] = useState(false)
   const timeoutRef = useRef<NodeJS.Timeout | null>(null)
 
+  const clearHoverTimeout = () => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current)
+      timeoutRef.current = null
+    }
+  }
+
   const handleMouseEnter = () => {
     if (isDisabled) return
 
@@ -25,11 +32,26 @@ export function TooltipWithTouch({
   }
 
   const handleMouseLeave = () => {
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current)
-    }
-
+    clearHoverTimeout()
     setIsLabelOpen(false)
+  }
+
+  const handleFocus = () => {
+    if (isDisabled) return
+    clearHoverTimeout()
+    setIsLabelOpen(true)
+  }
+
+  const handleBlur = () => {
+    clearHoverTimeout()
+    setIsLabelOpen(false)
+  }
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      clearHoverTimeout()
+      setIsLabelOpen(false)
+    }
   }
 
   const handleClick = () => {
@@ -48,7 +70,10 @@ export function TooltipWithTouch({
       {...rest}
     >
       <Box
+        onBlur={handleBlur}
         onClick={handleClick}
+        onFocus={handleFocus}
+        onKeyDown={handleKeyDown}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
         w={fullWidth ? 'full' : 'auto'}

@@ -40,7 +40,7 @@ function usePoolActivityLogic() {
   const [first, setFirst] = useState(10)
   const [skip, setSkip] = useState(0)
   const [isExpanded, setIsExpanded] = useState(false)
-  const { isChartView } = usePoolActivityViewType()
+  const { isChartView, isListView } = usePoolActivityViewType()
 
   const _chain = getChainSlug(chain as ChainSlug)
 
@@ -60,14 +60,16 @@ function usePoolActivityLogic() {
   const isAllOrAdds = activeTab?.value === 'all' || activeTab?.value === 'adds'
   const isAllOrRemoves = activeTab?.value === 'all' || activeTab?.value === 'removes'
 
-  const { loading, data: response } = usePoolEvents({
+  const { loading, data, previousData } = usePoolEvents({
     poolId: poolId as string,
     chainIn: [_chain],
     first: MAX_EVENTS,
     skip: 0,
     type: toEventType(activeTab?.value),
-    includeAggregator: true,
+    includeAggregator: isListView,
   })
+
+  const response = data ?? previousData
 
   const count = response?.poolEvents.length ?? 0
 

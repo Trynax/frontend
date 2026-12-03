@@ -82,18 +82,36 @@ function AggregatorTag({ aggregator }: { aggregator: PoolActivityAggregator }) {
   const safeLogoUrl = toSafeHttpsOrRelativeUrl(aggregator.logoUrl)
   if (!safeLogoUrl) return null
 
+  const label = `Swapped via ${aggregator.name}`
+
   return (
-    <TooltipWithTouch label={`Swapped via ${aggregator.name}`} placement="top">
-      <Image
-        alt={aggregator.name}
-        borderColor="border.base"
-        borderWidth={1}
-        h="5"
-        minW="5"
+    <TooltipWithTouch label={label} placement="top">
+      <Box
+        _focusVisible={{
+          outline: '2px solid',
+          outlineColor: 'font.highlight',
+          outlineOffset: '2px',
+        }}
+        alignItems="center"
+        aria-label={label}
+        as="button"
+        cursor="pointer"
+        display="inline-flex"
         rounded="full"
-        src={safeLogoUrl}
-        w="5"
-      />
+        type="button"
+      >
+        <Image
+          alt=""
+          aria-hidden="true"
+          borderColor="border.base"
+          borderWidth={1}
+          h="5"
+          minW="5"
+          rounded="full"
+          src={safeLogoUrl}
+          w="5"
+        />
+      </Box>
     </TooltipWithTouch>
   )
 }

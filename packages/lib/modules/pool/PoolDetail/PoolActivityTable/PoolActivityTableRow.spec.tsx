@@ -1,8 +1,8 @@
 import { ChakraProvider, extendTheme } from '@chakra-ui/react'
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ReactNode } from 'react'
-import { describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import { PoolActivityEl, PoolActivityMetaData } from '../PoolActivity/poolActivity.types'
 import { PoolActivityTableRow } from './PoolActivityTableRow'
 
@@ -35,7 +35,7 @@ const testTheme = extendTheme({
     colors: {
       border: { base: '#333' },
       background: { level0: '#111', level3: '#222', level4: '#333' },
-      font: { secondary: '#ccc' },
+      font: { secondary: '#ccc', highlight: '#fff' },
       chart: {
         pool: {
           scatter: {
@@ -66,7 +66,39 @@ function makeActivityEvent(overrides: Partial<PoolActivityMetaData> = {}): PoolA
 }
 
 describe('PoolActivityTableRow', () => {
-  test('renders the aggregator icon for a swap with a valid aggregator', () => {
+  const originalAnimate = Element.prototype.animate
+
+  beforeAll(() => {
+    // happy-dom's Animation.cancel() rejects `.finished` with AbortError inside Chakra/motion-dom transitions.
+    Element.prototype.animate = vi.fn().mockImplementation(() => {
+      const anim: Record<string, unknown> = {
+        finished: Promise.resolve(),
+        cancel: vi.fn(),
+        play: vi.fn(),
+        pause: vi.fn(),
+        reverse: vi.fn(),
+        finish: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        onfinish: null,
+        oncancel: null,
+      }
+
+      queueMicrotask(() => {
+        if (typeof anim.onfinish === 'function') {
+          ;(anim.onfinish as () => void)()
+        }
+      })
+
+      return anim as unknown as Animation
+    })
+  })
+
+  afterAll(() => {
+    Element.prototype.animate = originalAnimate
+  })
+
+  test('renders a focusable aggregator button and icon in the User column for valid swaps', () => {
     render(
       <ChakraProvider theme={testTheme}>
         <PoolActivityTableRow
@@ -85,10 +117,11 @@ describe('PoolActivityTableRow', () => {
       </ChakraProvider>
     )
 
-    const img = screen.getByRole('img', { name: 'KyberSwap' })
+    const button = screen.getByRole('button', { name: 'Swapped via KyberSwap' })
     const userCellStack = screen.getByText('0xuser1').closest('.chakra-stack')
+    const img = button.querySelector('img')
 
-    expect(userCellStack).toContainElement(img)
+    expect(userCellStack).toContainElement(button)
 
     expect(img).toHaveAttribute(
       'src',
@@ -96,7 +129,47 @@ describe('PoolActivityTableRow', () => {
     )
   })
 
-  test('does not render an aggregator icon when aggregator is null or omitted', () => {
+  test('reveals the aggregator tooltip on keyboard focus and dismisses on Escape or blur', async () => {
+    render(
+      <ChakraProvider theme={testTheme}>
+        <PoolActivityTableRow
+          event={makeActivityEvent({
+            action: 'swap',
+            aggregator: {
+              id: 'aggregator_kyberswap',
+              name: 'KyberSwap',
+              logoUrl:
+                'https://raw.githubusercontent.com/frontier-fi/metadata/main/aggregators/images/kyberswap.png',
+              url: 'https://kyberswap.com',
+            },
+          })}
+          keyValue={0}
+        />
+      </ChakraProvider>
+    )
+
+    const button = screen.getByRole('button', { name: 'Swapped via KyberSwap' })
+
+    fireEvent.focus(button)
+    expect(await screen.findByText('Swapped via KyberSwap')).toBeInTheDocument()
+
+    fireEvent.keyDown(button, { key: 'Escape' })
+
+    await waitFor(() => {
+      expect(screen.queryByText('Swapped via KyberSwap')).not.toBeInTheDocument()
+    })
+
+    fireEvent.focus(button)
+    expect(await screen.findByText('Swapped via KyberSwap')).toBeInTheDocument()
+
+    fireEvent.blur(button)
+
+    await waitFor(() => {
+      expect(screen.queryByText('Swapped via KyberSwap')).not.toBeInTheDocument()
+    })
+  })
+
+  test('does not render an aggregator badge when aggregator is null or omitted', () => {
     const { rerender } = render(
       <ChakraProvider theme={testTheme}>
         <PoolActivityTableRow
@@ -106,7 +179,7 @@ describe('PoolActivityTableRow', () => {
       </ChakraProvider>
     )
 
-    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Swapped via/i })).not.toBeInTheDocument()
 
     rerender(
       <ChakraProvider theme={testTheme}>
@@ -114,10 +187,10 @@ describe('PoolActivityTableRow', () => {
       </ChakraProvider>
     )
 
-    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Swapped via/i })).not.toBeInTheDocument()
   })
 
-  test('does not render an aggregator icon for non-swap events', () => {
+  test('does not render an aggregator badge for non-swap events', () => {
     render(
       <ChakraProvider theme={testTheme}>
         <PoolActivityTableRow
@@ -136,7 +209,7 @@ describe('PoolActivityTableRow', () => {
       </ChakraProvider>
     )
 
-    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Swapped via/i })).not.toBeInTheDocument()
   })
 
   test('rejects an unsafe aggregator logoUrl', () => {
@@ -157,6 +230,6 @@ describe('PoolActivityTableRow', () => {
       </ChakraProvider>
     )
 
-    expect(screen.queryByRole('img')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Swapped via/i })).not.toBeInTheDocument()
   })
 })
