@@ -7,7 +7,7 @@ import { motion } from 'motion/react'
 import { DefaultPageContainer } from '../containers/DefaultPageContainer'
 import { ArrowUpRight } from 'lucide-react'
 import { AppLink } from '../navs/useNav'
-import { LinkSection } from './footer.types'
+import { FooterAttribution, LinkSection } from './footer.types'
 import { ReactNode } from 'react'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 import { SocialIcon } from './SocialIcon'
@@ -22,9 +22,10 @@ type CardContentProps = {
 function CardContent({ linkSections, logoType, title, subTitle }: CardContentProps) {
   return (
     <Stack
+      align={{ base: 'start', lg: 'center' }}
       direction={{ base: 'column', lg: 'row' }}
       justify="space-between"
-      py={{ base: 'sm', lg: 'md' }}
+      py={{ base: 'md', lg: 'xl' }}
       spacing={{ base: 'xl', lg: 'md' }}
       w="full"
     >
@@ -95,9 +96,9 @@ function CardContent({ linkSections, logoType, title, subTitle }: CardContentPro
 function SocialLinks({ socialLinks }: { socialLinks: AppLink[] }) {
   return (
     <HStack spacing="ms" w={{ base: 'full', lg: 'auto' }}>
-      {socialLinks.map(({ href, iconType }) => (
+      {socialLinks.map(({ href, iconType, label }) => (
         <IconButton
-          aria-label="Social icon"
+          aria-label={label ?? 'Social icon'}
           as={Link}
           bg="background.level2"
           h="44px"
@@ -116,7 +117,17 @@ function SocialLinks({ socialLinks }: { socialLinks: AppLink[] }) {
   )
 }
 
-function LegalLinks({ legalLinks }: { legalLinks: AppLink[] }) {
+function LegalLinks({
+  legalLinks,
+  attribution,
+  attributionLogo,
+}: {
+  legalLinks: AppLink[]
+  attribution?: FooterAttribution
+  attributionLogo?: ReactNode
+}) {
+  if (legalLinks.length === 0 && !attribution) return null
+
   return (
     <HStack
       justify={{ base: 'start', lg: 'end' }}
@@ -142,6 +153,31 @@ function LegalLinks({ legalLinks }: { legalLinks: AppLink[] }) {
           </Link>
         )
       )}
+      {attribution && (
+        <Link
+          _hover={{ color: 'font.primary', textDecoration: 'none' }}
+          aria-label={`${attribution.label} ${attribution.name}`}
+          color="font.secondary"
+          href={attribution.href}
+          isExternal
+          transition="color 0.2s var(--ease-out-cubic)"
+        >
+          <HStack align="center" spacing="sm">
+            <Text color="inherit" fontSize={{ base: 'xs', md: 'sm' }} fontWeight="medium">
+              {attribution.label}
+            </Text>
+            {attributionLogo ? (
+              <Box color="font.primary" display="inline-flex">
+                {attributionLogo}
+              </Box>
+            ) : (
+              <Text color="font.primary" fontSize={{ base: 'xs', md: 'sm' }} fontWeight="semibold">
+                {attribution.name}
+              </Text>
+            )}
+          </HStack>
+        </Link>
+      )}
     </HStack>
   )
 }
@@ -150,18 +186,19 @@ type FooterProps = {
   logoType: ReactNode
   title: string
   subTitle: string
+  attributionLogo?: ReactNode
 }
 
-export function Footer({ logoType, title, subTitle }: FooterProps) {
+export function Footer({ logoType, title, subTitle, attributionLogo }: FooterProps) {
   const {
-    footer: { linkSections },
+    footer: { linkSections, attribution },
     links: { socialLinks, legalLinks },
   } = PROJECT_CONFIG
 
   return (
     <Box as="footer" background="background.level0" shadow="innerLg">
-      <DefaultPageContainer py="xl">
-        <VStack align="start" pt="md" spacing="lg">
+      <DefaultPageContainer noVerticalPadding py="xl">
+        <VStack align="start" spacing="xl">
           <CardContent
             linkSections={linkSections}
             logoType={logoType}
@@ -182,7 +219,11 @@ export function Footer({ logoType, title, subTitle }: FooterProps) {
             w="full"
           >
             <SocialLinks socialLinks={socialLinks} />
-            <LegalLinks legalLinks={legalLinks} />
+            <LegalLinks
+              attribution={attribution}
+              attributionLogo={attributionLogo}
+              legalLinks={legalLinks}
+            />
           </Stack>
         </VStack>
       </DefaultPageContainer>
