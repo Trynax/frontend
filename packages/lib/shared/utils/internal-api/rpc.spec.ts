@@ -358,7 +358,7 @@ describe('postRpcCall', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     vi.spyOn(globalThis, 'fetch')
-      // Passthrough 400s with JSON-RPC client error codes (-32602, -32600, -32700, batch) -> warn
+      // Passthrough 400s with JSON-RPC client error codes (-32602, -32600, -32700, dRPC typedrpc -32601, batch) -> warn
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({ jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'bad params' } }),
@@ -381,6 +381,19 @@ describe('postRpcCall', () => {
             jsonrpc: '2.0',
             id: null,
             error: { code: -32700, message: 'parse error' },
+          }),
+          { status: 400 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 4,
+            error: {
+              code: -32601,
+              message: 'Mismatch type typedrpc.CallParams with value string "malformed"',
+            },
           }),
           { status: 400 }
         )
@@ -410,6 +423,16 @@ describe('postRpcCall', () => {
         new Response(JSON.stringify({ error: { code: 11, message: 'unknown network' } }), {
           status: 400,
         })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            error: { code: -32601, message: 'Method not found' },
+          }),
+          { status: 400 }
+        )
       )
       .mockResolvedValueOnce(
         new Response(
@@ -448,8 +471,8 @@ describe('postRpcCall', () => {
         new Response(JSON.stringify({ error: 'rate limited' }), { status: 429 })
       )
 
-    // 4 passthrough JSON-RPC client-error 400s -> warn
-    for (const id of [1, 2, 3]) {
+    // 5 passthrough JSON-RPC client-error 400s -> warn
+    for (const id of [1, 2, 3, 4]) {
       const res = await postRpcCall(
         buildRpcRequest({ jsonrpc: '2.0', id, method: 'eth_call', params: ['malformed'] }),
         'SEPOLIA' as GqlChain
@@ -467,7 +490,7 @@ describe('postRpcCall', () => {
     )
 
     expect(batchClientErrRes.status).toBe(400)
-    expect(warnSpy).toHaveBeenCalledTimes(4)
+    expect(warnSpy).toHaveBeenCalledTimes(5)
     expect(errorSpy).not.toHaveBeenCalled()
 
     expect(JSON.parse(warnSpy.mock.calls[0]?.[0] as string)).toMatchObject({
@@ -487,8 +510,8 @@ describe('postRpcCall', () => {
 
     expect(badBlockRes.status).toBe(400)
 
-    // 4 passthrough non-client-error 400s -> error
-    for (const id of [11, 12, 13]) {
+    // 5 passthrough non-client-error 400s (including genuine -32601 Method not found) -> error
+    for (const id of [11, 12, 13, 14]) {
       const res = await postRpcCall(
         buildRpcRequest({ jsonrpc: '2.0', id, method: 'eth_call', params: [] }),
         'SEPOLIA' as GqlChain
@@ -499,8 +522,8 @@ describe('postRpcCall', () => {
 
     const mixedBatchErrRes = await postRpcCall(
       buildRpcRequest([
-        { jsonrpc: '2.0', id: 14, method: 'eth_call', params: [] },
-        { jsonrpc: '2.0', id: 15, method: 'eth_estimateGas', params: [] },
+        { jsonrpc: '2.0', id: 15, method: 'eth_call', params: [] },
+        { jsonrpc: '2.0', id: 16, method: 'eth_estimateGas', params: [] },
       ]),
       'SEPOLIA' as GqlChain
     )
@@ -524,12 +547,13 @@ describe('postRpcCall', () => {
     )
 
     expect(blockRateLimitedRes.status).toBe(429)
-    expect(warnSpy).toHaveBeenCalledTimes(4)
-    expect(errorSpy).toHaveBeenCalledTimes(10)
+    expect(warnSpy).toHaveBeenCalledTimes(5)
+    expect(errorSpy).toHaveBeenCalledTimes(11)
 
     const loggedErrors = errorSpy.mock.calls.map(call => JSON.parse(call[0] as string))
 
     expect(loggedErrors.map(entry => ({ level: entry.level, status: entry.status }))).toEqual([
+      { level: 'error', status: 400 },
       { level: 'error', status: 400 },
       { level: 'error', status: 400 },
       { level: 'error', status: 400 },
