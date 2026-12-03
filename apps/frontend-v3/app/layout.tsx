@@ -8,6 +8,7 @@ import { NavBarContainer } from '@bal/lib/components/navs/NavBarContainer'
 import { ThemeProvider } from '@bal/lib/services/chakra/ThemeProvider'
 import { BalancerLogoType } from '@bal/lib/components/imgs/BalancerLogoType'
 import { Footer } from '@repo/lib/shared/components/navs/Footer'
+import { MaxyzLogo } from '@repo/lib/shared/components/icons/logos/MaxyzLogo'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 
 export const metadata: Metadata = {
@@ -53,6 +54,7 @@ export default function RootLayout({ children }: PropsWithChildren) {
             <NavBarContainer />
             {children}
             <Footer
+              attributionLogo={<MaxyzLogo height={18} />}
               logoType={<BalancerLogoType />}
               subTitle="Advanced liquidity primitives beyond standard AMMs: custom weights, multi-asset pools, elliptic CLPs, and rehyped yield."
               title="The Frontier AMM"
