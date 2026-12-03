@@ -4,6 +4,7 @@ import {
   GridItem,
   GridProps,
   HStack,
+  Image,
   Text,
   Link,
   useTheme,
@@ -14,13 +15,19 @@ import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
 import FadeInOnView from '@repo/lib/shared/components/containers/FadeInOnView'
 import { formatDistanceToNow, secondsToMilliseconds } from 'date-fns'
 import { ArrowUpRight } from 'lucide-react'
-import { PoolActivityEl, PoolActivityTokens } from '../PoolActivity/poolActivity.types'
+import {
+  PoolActivityAggregator,
+  PoolActivityEl,
+  PoolActivityTokens,
+} from '../PoolActivity/poolActivity.types'
 import { TokenIcon } from '@repo/lib/modules/tokens/TokenIcon'
 import { fNum } from '@repo/lib/shared/utils/numbers'
 import React from 'react'
 import { usePool } from '../../PoolProvider'
 import { getBlockExplorerTxUrl } from '@repo/lib/shared/utils/blockExplorer'
 import { EnsOrAddress } from '@repo/lib/modules/user/EnsOrAddress'
+import { TooltipWithTouch } from '@repo/lib/shared/components/tooltips/TooltipWithTouch'
+import { toSafeHttpsOrRelativeUrl } from '@repo/lib/shared/utils/strings'
 
 interface Props extends GridProps {
   event: PoolActivityEl
@@ -71,6 +78,26 @@ function TransactionDetails({
   )
 }
 
+function AggregatorTag({ aggregator }: { aggregator: PoolActivityAggregator }) {
+  const safeLogoUrl = toSafeHttpsOrRelativeUrl(aggregator.logoUrl)
+  if (!safeLogoUrl) return null
+
+  return (
+    <TooltipWithTouch label={`Swapped via ${aggregator.name}`} placement="top">
+      <Image
+        alt={aggregator.name}
+        borderColor="border.base"
+        borderWidth={1}
+        h="5"
+        minW="5"
+        rounded="full"
+        src={safeLogoUrl}
+        w="5"
+      />
+    </TooltipWithTouch>
+  )
+}
+
 export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
   const { toCurrency } = useCurrency()
   const theme = useTheme()
@@ -109,12 +136,17 @@ export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
             </HStack>
           </GridItem>
           <GridItem>
-            <TransactionDetails
-              action={poolEvent.action}
-              px="sm"
-              py="2"
-              tokens={poolEvent.tokens}
-            />
+            <HStack gap="sm">
+              <TransactionDetails
+                action={poolEvent.action}
+                px="sm"
+                py="2"
+                tokens={poolEvent.tokens}
+              />
+              {poolEvent.action === 'swap' && poolEvent.aggregator && (
+                <AggregatorTag aggregator={poolEvent.aggregator} />
+              )}
+            </HStack>
           </GridItem>
           <GridItem textAlign="right">
             <Text>{toCurrency(poolEvent.usdValue)}</Text>
