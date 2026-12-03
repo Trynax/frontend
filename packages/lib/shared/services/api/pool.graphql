@@ -98,6 +98,7 @@ query GetPoolEvents(
   $chainIn: [GqlChain!]!
   $type: GqlPoolEventType
   $userAddress: String
+  $includeAggregator: Boolean! = false
 ) {
   poolEvents(
     first: $first
@@ -121,6 +122,12 @@ query GetPoolEvents(
       tokenOut {
         address
         amount
+      }
+      aggregator @include(if: $includeAggregator) {
+        id
+        name
+        logoUrl
+        url
       }
     }
     ... on GqlPoolAddRemoveEventV3 {

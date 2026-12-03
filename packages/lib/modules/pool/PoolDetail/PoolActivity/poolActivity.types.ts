@@ -7,6 +7,13 @@ export type PoolActivityTokens = {
   amount: string
 }
 
+export type PoolActivityAggregator = {
+  id: string
+  name: string
+  logoUrl: string
+  url?: string | null
+}
+
 export type PoolActivityMetaData = {
   userAddress: string
   tokens: PoolActivityTokens[]
@@ -14,6 +21,7 @@ export type PoolActivityMetaData = {
   usdValue: string
   action: 'swap' | 'add' | 'remove'
   id: string
+  aggregator?: PoolActivityAggregator | null
 }
 
 export type PoolActivityEl = [number, string, PoolActivityMetaData]

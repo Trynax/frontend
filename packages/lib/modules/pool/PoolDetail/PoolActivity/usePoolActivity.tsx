@@ -15,6 +15,7 @@ import { ButtonGroupOption } from '@repo/lib/shared/components/btns/button-group
 import {
   PoolActivity,
   PoolActivityEl,
+  PoolActivityMetaData,
   PoolActivityTokens,
   SortingBy,
   getPoolActivityTabsList,
@@ -39,7 +40,7 @@ function usePoolActivityLogic() {
   const [first, setFirst] = useState(10)
   const [skip, setSkip] = useState(0)
   const [isExpanded, setIsExpanded] = useState(false)
-  const { isChartView } = usePoolActivityViewType()
+  const { isChartView, isListView } = usePoolActivityViewType()
 
   const _chain = getChainSlug(chain as ChainSlug)
 
@@ -59,13 +60,16 @@ function usePoolActivityLogic() {
   const isAllOrAdds = activeTab?.value === 'all' || activeTab?.value === 'adds'
   const isAllOrRemoves = activeTab?.value === 'all' || activeTab?.value === 'removes'
 
-  const { loading, data: response } = usePoolEvents({
+  const { loading, data, previousData } = usePoolEvents({
     poolId: poolId as string,
     chainIn: [_chain],
     first: MAX_EVENTS,
     skip: 0,
     type: toEventType(activeTab?.value),
+    includeAggregator: isListView,
   })
+
+  const response = data ?? previousData
 
   const count = response?.poolEvents.length ?? 0
 
@@ -79,6 +83,7 @@ function usePoolActivityLogic() {
 
         const usdValue = valueUSD.toString() ?? ''
         const tokens: PoolActivityTokens[] = []
+        let aggregator: PoolActivityMetaData['aggregator'] = null
 
         if (item.__typename === 'GqlPoolAddRemoveEventV3') {
           item.tokens.forEach(token => {
@@ -96,6 +101,8 @@ function usePoolActivityLogic() {
         }
 
         if (item.__typename === 'GqlPoolSwapEventV3') {
+          aggregator = item.aggregator ?? null
+
           const tokenIn =
             getToken(item.tokenIn.address, _chain) ||
             (pool.poolTokens.find(
@@ -133,7 +140,12 @@ function usePoolActivityLogic() {
             acc.removes.push([elToPush[0], elToPush[1], { ...elToPush[2], action: 'remove' }])
             break
           case GqlPoolEventTypeValues.Swap:
-            acc.swaps.push([elToPush[0], elToPush[1], { ...elToPush[2], action: 'swap' }])
+            acc.swaps.push([
+              elToPush[0],
+              elToPush[1],
+              { ...elToPush[2], action: 'swap', aggregator },
+            ])
+
             break
         }
 

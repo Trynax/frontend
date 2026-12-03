@@ -4,6 +4,7 @@ import {
   GridItem,
   GridProps,
   HStack,
+  Image,
   Text,
   Link,
   useTheme,
@@ -14,13 +15,19 @@ import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
 import FadeInOnView from '@repo/lib/shared/components/containers/FadeInOnView'
 import { formatDistanceToNow, secondsToMilliseconds } from 'date-fns'
 import { ArrowUpRight } from 'lucide-react'
-import { PoolActivityEl, PoolActivityTokens } from '../PoolActivity/poolActivity.types'
+import {
+  PoolActivityAggregator,
+  PoolActivityEl,
+  PoolActivityTokens,
+} from '../PoolActivity/poolActivity.types'
 import { TokenIcon } from '@repo/lib/modules/tokens/TokenIcon'
 import { fNum } from '@repo/lib/shared/utils/numbers'
 import React from 'react'
 import { usePool } from '../../PoolProvider'
 import { getBlockExplorerTxUrl } from '@repo/lib/shared/utils/blockExplorer'
 import { EnsOrAddress } from '@repo/lib/modules/user/EnsOrAddress'
+import { TooltipWithTouch } from '@repo/lib/shared/components/tooltips/TooltipWithTouch'
+import { toSafeHttpsOrRelativeUrl } from '@repo/lib/shared/utils/strings'
 
 interface Props extends GridProps {
   event: PoolActivityEl
@@ -71,6 +78,44 @@ function TransactionDetails({
   )
 }
 
+function AggregatorTag({ aggregator }: { aggregator: PoolActivityAggregator }) {
+  const safeLogoUrl = toSafeHttpsOrRelativeUrl(aggregator.logoUrl)
+  if (!safeLogoUrl) return null
+
+  const label = `Swapped via ${aggregator.name}`
+
+  return (
+    <TooltipWithTouch label={label} placement="top">
+      <Box
+        _focusVisible={{
+          outline: '2px solid',
+          outlineColor: 'font.highlight',
+          outlineOffset: '2px',
+        }}
+        alignItems="center"
+        aria-label={label}
+        as="button"
+        cursor="pointer"
+        display="inline-flex"
+        rounded="full"
+        type="button"
+      >
+        <Image
+          alt=""
+          aria-hidden="true"
+          borderColor="border.base"
+          borderWidth={1}
+          h="5"
+          minW="5"
+          rounded="full"
+          src={safeLogoUrl}
+          w="5"
+        />
+      </Box>
+    </TooltipWithTouch>
+  )
+}
+
 export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
   const { toCurrency } = useCurrency()
   const theme = useTheme()
@@ -92,7 +137,14 @@ export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
       >
         <Grid {...rest} pr="4" py={{ base: 'ms', md: 'md' }}>
           <GridItem>
-            <EnsOrAddress chain={chain} userAddress={poolEvent.userAddress as `0x${string}`} />
+            <HStack gap="sm" justify="space-between" pr={{ base: '2', lg: '6' }} w="full">
+              <Box minW="0" overflow="hidden">
+                <EnsOrAddress chain={chain} userAddress={poolEvent.userAddress as `0x${string}`} />
+              </Box>
+              {poolEvent.action === 'swap' && poolEvent.aggregator && (
+                <AggregatorTag aggregator={poolEvent.aggregator} />
+              )}
+            </HStack>
           </GridItem>
           <GridItem>
             <HStack>
