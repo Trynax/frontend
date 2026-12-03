@@ -86,6 +86,9 @@ describe('PoolActivityTableRow', () => {
     )
 
     const img = screen.getByRole('img', { name: 'KyberSwap' })
+    const userCellStack = screen.getByText('0xuser1').closest('.chakra-stack')
+
+    expect(userCellStack).toContainElement(img)
 
     expect(img).toHaveAttribute(
       'src',

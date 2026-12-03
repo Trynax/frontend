@@ -119,7 +119,14 @@ export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
       >
         <Grid {...rest} pr="4" py={{ base: 'ms', md: 'md' }}>
           <GridItem>
-            <EnsOrAddress chain={chain} userAddress={poolEvent.userAddress as `0x${string}`} />
+            <HStack gap="sm" justify="space-between" pr={{ base: '2', lg: '6' }} w="full">
+              <Box minW="0" overflow="hidden">
+                <EnsOrAddress chain={chain} userAddress={poolEvent.userAddress as `0x${string}`} />
+              </Box>
+              {poolEvent.action === 'swap' && poolEvent.aggregator && (
+                <AggregatorTag aggregator={poolEvent.aggregator} />
+              )}
+            </HStack>
           </GridItem>
           <GridItem>
             <HStack>
@@ -136,17 +143,12 @@ export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
             </HStack>
           </GridItem>
           <GridItem>
-            <HStack gap="sm">
-              <TransactionDetails
-                action={poolEvent.action}
-                px="sm"
-                py="2"
-                tokens={poolEvent.tokens}
-              />
-              {poolEvent.action === 'swap' && poolEvent.aggregator && (
-                <AggregatorTag aggregator={poolEvent.aggregator} />
-              )}
-            </HStack>
+            <TransactionDetails
+              action={poolEvent.action}
+              px="sm"
+              py="2"
+              tokens={poolEvent.tokens}
+            />
           </GridItem>
           <GridItem textAlign="right">
             <Text>{toCurrency(poolEvent.usdValue)}</Text>
