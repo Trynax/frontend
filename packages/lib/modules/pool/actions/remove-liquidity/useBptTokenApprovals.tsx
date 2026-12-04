@@ -1,7 +1,9 @@
 import { TransactionStep } from '@repo/lib/modules/transactions/transaction-steps/lib'
 import { Pool } from '../../pool.types'
 import { RemoveLiquiditySimulationQueryResult } from './queries/useRemoveLiquiditySimulationQuery'
+import { getChainId } from '@repo/lib/config/app.config'
 import { useIsSafeAccount } from '@repo/lib/modules/web3/safe.hooks'
+import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import { RawAmount } from '@repo/lib/modules/tokens/approvals/approval-rules'
 import { Address } from 'viem'
 import { useTokenApprovalSteps } from '@repo/lib/modules/tokens/approvals/useTokenApprovalSteps'
@@ -16,6 +18,7 @@ export function useBptTokenApprovals(
   simulationQuery: RemoveLiquiditySimulationQueryResult
 ): { isLoadingTokenApprovalSteps: boolean; tokenApprovalSteps: TransactionStep[] } {
   const isSafeAccount = useIsSafeAccount()
+  const { isContractWallet } = useContractWallet(getChainId(pool.chain))
   const { shouldUseSignatures } = useUserSettings()
   const { spenderAddress, rawAmount } = getSimulationQueryData(simulationQuery)
 
@@ -32,7 +35,7 @@ export function useBptTokenApprovals(
       chain: pool.chain,
       approvalAmounts: [bptAmount],
       actionType: 'RemoveLiquidity',
-      enabled: !shouldUseSignatures || isSafeAccount,
+      enabled: !shouldUseSignatures || isSafeAccount || isContractWallet,
     })
 
   return { isLoadingTokenApprovalSteps, tokenApprovalSteps }

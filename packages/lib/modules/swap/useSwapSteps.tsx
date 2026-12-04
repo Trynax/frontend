@@ -13,6 +13,7 @@ import { SwapStepParams, useSwapStep } from './useSwapStep'
 import { permit2Address } from '../tokens/approvals/permit2/permit2.helpers'
 import { isNativeAsset } from '../tokens/token.helpers'
 import { useUserSettings } from '../user/settings/UserSettingsProvider'
+import { useContractWallet } from '../web3/wallets/useContractWallet'
 import { usePermit2ApprovalSteps } from '../tokens/approvals/permit2/usePermit2ApprovalSteps'
 import { hasSomePendingNestedTxInBatch } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.helpers'
 import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
@@ -55,12 +56,12 @@ export function useSwapSteps({
     relayerMode !== 'no-relayer-needed' && handler.name === 'AuraBalSwapHandler'
 
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
-
   const shouldBatchTransactions = useShouldBatchTransactions()
+  const { isContractWallet } = useContractWallet(chainId)
 
-  // When batching, force gas-tx approvals so the whole flow (approvals + swap) is
-  // one atomic batch instead of a free signature + a separate gas batch.
-  const shouldUseSignatures = shouldBatchTransactions ? false : userShouldUseSignatures
+  // Force gas-tx approvals when batching or using a smart contract wallet.
+  const shouldUseSignatures =
+    shouldBatchTransactions || isContractWallet ? false : userShouldUseSignatures
 
   const tokenInAmounts = useMemo(() => {
     if (!tokenInInfo) return [] as RawAmount[]

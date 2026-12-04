@@ -118,6 +118,22 @@ describe('getTransactionState', () => {
     expect(getTransactionState(bundle)).toBe(TransactionState.Error)
   })
 
+  it('returns Ready when isPendingExternalConfirmation is true even if execution.data is present', () => {
+    const bundle = makeManagedResult({
+      execution: {
+        status: 'success',
+        isPending: false,
+        isError: false,
+        data: `0x${'ab'.repeat(65)}`,
+        error: null,
+        reset: vi.fn(),
+      } as unknown as ManagedResult['execution'],
+      isPendingExternalConfirmation: true,
+    })
+
+    expect(getTransactionState(bundle)).toBe(TransactionState.Ready)
+  })
+
   it('returns Ready when there is no txHash and nothing is loading or errored', () => {
     expect(getTransactionState(makeManagedResult())).toBe(TransactionState.Ready)
   })
@@ -237,5 +253,35 @@ describe('TransactionStepButton', () => {
 
     expect(screen.getByText(/Safe transaction was cancelled/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Approve USDC' })).not.toBeDisabled()
+  })
+
+  it('renders a neutral info notice and disables resubmission for non-tx-hash confirmations', () => {
+    const executeAsync = vi.fn()
+
+    renderWithChakra(
+      <TransactionStepButton
+        step={{
+          labels: DEFAULT_LABELS,
+          ...makeManagedResult({
+            executeAsync,
+            execution: {
+              status: 'success',
+              isPending: false,
+              isError: false,
+              data: `0x${'ab'.repeat(65)}`,
+              error: null,
+              reset: vi.fn(),
+            } as unknown as ManagedResult['execution'],
+            isPendingExternalConfirmation: true,
+          }),
+        }}
+      />
+    )
+
+    expect(screen.getByText('Submitted to your wallet')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Submitted to wallet' })
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+    expect(executeAsync).not.toHaveBeenCalled()
   })
 })
