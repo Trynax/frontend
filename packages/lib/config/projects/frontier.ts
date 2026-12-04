@@ -76,6 +76,11 @@ export const ProjectConfigFrontier: ProjectConfig = {
         label: 'DefiLlama',
         href: 'https://defillama.com/protocol/frontier-finance',
       },
+      {
+        iconType: 'debank',
+        label: 'DeBank',
+        href: 'https://debank.com/profile/0xFF00009C1A83Ec25434522ef355b99e9a70000FF',
+      },
     ],
     legalLinks: [],
   },

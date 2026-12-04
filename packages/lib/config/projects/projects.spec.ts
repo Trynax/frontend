@@ -22,7 +22,7 @@ describe('Project configs', () => {
     expect(ProjectConfigFrontier.ensNetwork).toBe('MAINNET')
   })
 
-  test('frontier footer columns, attribution, and social links include DefiLlama, Status, and MAXYZ', () => {
+  test('frontier footer columns, attribution, and social links include DefiLlama, DeBank, Status, and MAXYZ', () => {
     expect(ProjectConfigFrontier.footer.linkSections.map(s => s.title)).toEqual([
       'Build',
       'Use',
@@ -59,6 +59,12 @@ describe('Project configs', () => {
       iconType: 'defillama',
       label: 'DefiLlama',
       href: 'https://defillama.com/protocol/frontier-finance',
+    })
+
+    expect(ProjectConfigFrontier.links.socialLinks).toContainEqual({
+      iconType: 'debank',
+      label: 'DeBank',
+      href: 'https://debank.com/profile/0xFF00009C1A83Ec25434522ef355b99e9a70000FF',
     })
   })
 })

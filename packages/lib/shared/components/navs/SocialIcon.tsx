@@ -6,9 +6,10 @@ import { YoutubeIcon } from '../icons/social/YoutubeIcon'
 import { TelegramIcon } from '../icons/social/TelegramIcon'
 import { WebsiteIcon } from '../icons/social/WebsiteIcon'
 import { DefiLlamaIcon } from '../icons/social/DefiLlamaIcon'
+import { DeBankIcon } from '../icons/social/DeBankIcon'
 
 export type IconType =
-  'x' | 'discord' | 'medium' | 'github' | 'youtube' | 'tg' | 'website' | 'defillama'
+  'x' | 'discord' | 'medium' | 'github' | 'youtube' | 'tg' | 'website' | 'defillama' | 'debank'
 
 export function SocialIcon({
   iconType,
@@ -34,6 +35,8 @@ export function SocialIcon({
       return <WebsiteIcon size={size} />
     case 'defillama':
       return <DefiLlamaIcon size={size} />
+    case 'debank':
+      return <DeBankIcon size={size} />
     default:
       return null
   }
