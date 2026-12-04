@@ -78,11 +78,16 @@ function TransactionDetails({
   )
 }
 
-function AggregatorTag({ aggregator }: { aggregator: PoolActivityAggregator }) {
-  const safeLogoUrl = toSafeHttpsOrRelativeUrl(aggregator.logoUrl)
-  if (!safeLogoUrl) return null
+function AggregatorTag({ aggregators }: { aggregators: PoolActivityAggregator[] }) {
+  const validAggregators = aggregators.flatMap(aggregator => {
+    const safeLogoUrl = toSafeHttpsOrRelativeUrl(aggregator.logoUrl)
+    return safeLogoUrl ? [{ aggregator, safeLogoUrl }] : []
+  })
 
-  const label = `Swapped via ${aggregator.name}`
+  if (validAggregators.length === 0) return null
+
+  const label = `Swapped via ${validAggregators.map(({ aggregator }) => aggregator.name).join(' → ')}`
+  const isStacked = validAggregators.length > 1
 
   return (
     <TooltipWithTouch label={label} placement="top">
@@ -97,20 +102,28 @@ function AggregatorTag({ aggregator }: { aggregator: PoolActivityAggregator }) {
         as="button"
         cursor="pointer"
         display="inline-flex"
+        flexShrink={0}
         rounded="full"
         type="button"
       >
-        <Image
-          alt=""
-          aria-hidden="true"
-          borderColor="border.base"
-          borderWidth={1}
-          h="5"
-          minW="5"
-          rounded="full"
-          src={safeLogoUrl}
-          w="5"
-        />
+        {validAggregators.map(({ aggregator, safeLogoUrl }, index) => (
+          <Image
+            alt=""
+            aria-hidden="true"
+            borderColor={isStacked ? 'background.level2' : 'border.base'}
+            borderWidth={isStacked ? '1.5px' : 1}
+            flexShrink={0}
+            h="5"
+            key={aggregator.id}
+            minW="5"
+            ml={index > 0 ? '-1.5' : undefined}
+            position="relative"
+            rounded="full"
+            src={safeLogoUrl}
+            w="5"
+            zIndex={index + 1}
+          />
+        ))}
       </Box>
     </TooltipWithTouch>
   )
@@ -141,9 +154,11 @@ export function PoolActivityTableRow({ event, keyValue, ...rest }: Props) {
               <Box minW="0" overflow="hidden">
                 <EnsOrAddress chain={chain} userAddress={poolEvent.userAddress as `0x${string}`} />
               </Box>
-              {poolEvent.action === 'swap' && poolEvent.aggregator && (
-                <AggregatorTag aggregator={poolEvent.aggregator} />
-              )}
+              {poolEvent.action === 'swap' &&
+                poolEvent.aggregators &&
+                poolEvent.aggregators.length > 0 && (
+                  <AggregatorTag aggregators={poolEvent.aggregators} />
+                )}
             </HStack>
           </GridItem>
           <GridItem>
