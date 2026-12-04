@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { secondsToMilliseconds } from 'date-fns'
+import { logServerEvent } from './server-log'
+
+const MAX_IMAGE_URL_LENGTH = 2048
+
+const ALLOWED_IMAGE_HOSTS = new Set(['assets.coingecko.com', 'coin-images.coingecko.com'])
 
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   'image/png',
@@ -15,6 +20,23 @@ function normalizeImageMimeType(rawContentType: string | null): string {
   return rawContentType.split(';')[0]?.trim().toLowerCase() || 'image/png'
 }
 
+function hasPathTraversal(rawUrl: string): boolean {
+  const schemeEnd = rawUrl.indexOf('://')
+  const authorityStart = schemeEnd === -1 ? 0 : schemeEnd + 3
+  const pathStart = rawUrl.indexOf('/', authorityStart)
+  if (pathStart === -1) return false
+
+  const rawPath = rawUrl.slice(pathStart).split(/[?#]/, 1)[0] ?? ''
+
+  return rawPath.split('/').some(segment => {
+    try {
+      return decodeURIComponent(segment) === '..'
+    } catch {
+      return segment === '..'
+    }
+  })
+}
+
 /**
  * Generic image proxy handler to avoid CORS issues with external images
  * Particularly useful for CoinGecko assets that don't have proper CORS headers
@@ -25,6 +47,10 @@ export async function handleImageProxy(request: NextRequest) {
 
   if (!imageUrl) {
     return NextResponse.json({ error: 'Missing URL parameter' }, { status: 400 })
+  }
+
+  if (imageUrl.length > MAX_IMAGE_URL_LENGTH || imageUrl.includes('\\')) {
+    return NextResponse.json({ error: 'Invalid URL format' }, { status: 400 })
   }
 
   // Validate URL format and protocol
@@ -41,19 +67,31 @@ export async function handleImageProxy(request: NextRequest) {
     return NextResponse.json({ error: 'Only HTTPS URLs are allowed' }, { status: 400 })
   }
 
-  // Implement allowlist of permitted domains
-  const allowedDomains = ['coingecko.com', 'assets.coingecko.com']
-  const hostname = parsedUrl.hostname
+  if (parsedUrl.username || parsedUrl.password) {
+    return NextResponse.json({ error: 'URL credentials are not allowed' }, { status: 400 })
+  }
 
-  if (!allowedDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain))) {
+  if (parsedUrl.port !== '') {
+    return NextResponse.json({ error: 'Custom ports are not allowed' }, { status: 400 })
+  }
+
+  if (hasPathTraversal(imageUrl)) {
+    return NextResponse.json({ error: 'Invalid URL path' }, { status: 400 })
+  }
+
+  // Exact allowlist of permitted CoinGecko image CDN hostnames
+  if (!ALLOWED_IMAGE_HOSTS.has(parsedUrl.hostname)) {
     return NextResponse.json({ error: 'Domain not allowed' }, { status: 403 })
   }
+
+  parsedUrl.hash = ''
+  const upstreamUrl = parsedUrl.toString()
 
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), secondsToMilliseconds(10))
 
   try {
-    const response = await fetch(imageUrl, {
+    const response = await fetch(upstreamUrl, {
       signal: controller.signal,
       redirect: 'manual', // Disable automatic redirects for security
       headers: {
@@ -61,17 +99,16 @@ export async function handleImageProxy(request: NextRequest) {
       },
     })
 
-    clearTimeout(timeoutId)
-
     if (!response.ok) {
-      console.error(
-        JSON.stringify({
-          level: 'error',
-          source: 'image-proxy',
-          status: response.status,
-          imageUrl,
-        })
-      )
+      const isUpstreamError = response.status >= 500 || response.status === 429
+
+      logServerEvent({
+        level: isUpstreamError ? 'error' : 'warn',
+        source: 'image-proxy',
+        status: response.status,
+        imageUrl: upstreamUrl,
+        message: `[image-proxy] HTTP ${response.status}`,
+      })
 
       return NextResponse.json({ error: 'Failed to fetch image' }, { status: 502 })
     }
@@ -112,21 +149,19 @@ export async function handleImageProxy(request: NextRequest) {
       },
     })
   } catch (error) {
-    console.error(
-      JSON.stringify({
-        level: 'error',
-        source: 'image-proxy',
-        imageUrl,
-        message: error instanceof Error ? error.message : String(error),
-      })
-    )
-
-    clearTimeout(timeoutId)
+    logServerEvent({
+      level: 'error',
+      source: 'image-proxy',
+      imageUrl: upstreamUrl,
+      message: error instanceof Error ? error.message : String(error),
+    })
 
     if (error instanceof Error && error.name === 'AbortError') {
       return NextResponse.json({ error: 'Request timeout' }, { status: 504 })
     }
 
     return NextResponse.json({ error: 'Proxy failed' }, { status: 500 })
+  } finally {
+    clearTimeout(timeoutId)
   }
 }
