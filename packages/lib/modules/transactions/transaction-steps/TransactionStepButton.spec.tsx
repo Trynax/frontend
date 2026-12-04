@@ -279,6 +279,11 @@ describe('TransactionStepButton', () => {
     )
 
     expect(screen.getByText('Submitted to your wallet')).toBeInTheDocument()
+
+    expect(
+      screen.getByText(/check the pending transaction in your wallet before submitting again/i)
+    ).toBeInTheDocument()
+
     const button = screen.getByRole('button', { name: 'Submitted to wallet' })
     expect(button).toBeDisabled()
     fireEvent.click(button)

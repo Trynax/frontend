@@ -33,10 +33,17 @@ export function usePoolCreationTransactions({
   const { amountsIn, wethIsEth, chainId } = initPoolInput
   const shouldBatchTransactions = useShouldBatchTransactions()
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
-  const { isContractWallet } = useContractWallet(chainId)
+
+  const {
+    isContractWallet,
+    isLoading: isLoadingContractWallet,
+    isError: isContractWalletError,
+  } = useContractWallet(chainId)
 
   const shouldUseSignatures =
-    shouldBatchTransactions || isContractWallet ? false : userShouldUseSignatures
+    shouldBatchTransactions || isContractWallet || isContractWalletError
+      ? false
+      : userShouldUseSignatures
 
   const { isPoolInitialized } = useIsPoolInitialized({ chainId, poolAddress, poolType })
   const createPoolStep = useCreatePoolStep({ createPoolInput, poolAddress, setPoolAddress })
@@ -84,7 +91,10 @@ export function usePoolCreationTransactions({
   const steps = [createPoolStep, ...v3Steps]
 
   const isLoadingSteps =
-    isLoadingTokenApprovalSteps || !signPermit2Step || isLoadingPermit2ApprovalSteps
+    isLoadingTokenApprovalSteps ||
+    !signPermit2Step ||
+    isLoadingPermit2ApprovalSteps ||
+    isLoadingContractWallet
 
   const transactionSteps = useTransactionSteps(steps, isLoadingSteps)
   const initPoolTxHash = transactionSteps.lastTransaction?.result?.data?.transactionHash

@@ -10,7 +10,7 @@ export type RelayerMode = 'signRelayer' | 'approveRelayer' | 'no-relayer-needed'
 export function useRelayerMode(pool?: Pool): RelayerMode {
   const { connector } = useUserAccount()
   const { enableSignatures } = useUserSettings()
-  const { isContractWallet } = useContractWallet()
+  const { isContractWallet, isError: isContractWalletError } = useContractWallet()
 
   // TODO requires an additional && to check if the user has toggled the escape
   // hatch. The escape hatch allows the user to revert to adding liquidity in the
@@ -19,7 +19,10 @@ export function useRelayerMode(pool?: Pool): RelayerMode {
   // V3 pools use permit/permit2 signatures instead of relayer approvals
   if (pool && isV3Pool(pool)) return 'no-relayer-needed'
 
-  if (enableSignatures === 'no' || isContractWallet) return 'approveRelayer'
+  if (enableSignatures === 'no' || isContractWallet || isContractWalletError) {
+    return 'approveRelayer'
+  }
+
   if (connector?.id === 'walletConnect') return 'approveRelayer'
   if (connector?.id === 'gnosis') return 'approveRelayer'
   if (connector?.id === 'safe') return 'approveRelayer'

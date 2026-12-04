@@ -21,12 +21,14 @@ export function useRemoveLiquiditySteps(params: RemoveLiquidityStepParams): Tran
   const { chainId, pool, chain } = usePool()
   const shouldBatchTransactions = useShouldBatchTransactions()
   const { slippage, shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
-  const { isContractWallet } = useContractWallet(chainId)
+  const { isContractWallet, isError: isContractWalletError } = useContractWallet(chainId)
   const relayerMode = useRelayerMode(pool)
 
-  // Force gas-tx approvals when batching or using a smart contract wallet.
+  // Force gas-tx approvals when batching, using a smart contract wallet, or bytecode lookup fails.
   const shouldUseSignatures =
-    shouldBatchTransactions || isContractWallet ? false : userShouldUseSignatures
+    shouldBatchTransactions || isContractWallet || isContractWalletError
+      ? false
+      : userShouldUseSignatures
 
   const shouldSignRelayerApproval = useShouldSignRelayerApproval(chainId, relayerMode)
   const signRelayerStep = useSignRelayerStep(chain)

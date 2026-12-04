@@ -57,11 +57,18 @@ export function useSwapSteps({
 
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
   const shouldBatchTransactions = useShouldBatchTransactions()
-  const { isContractWallet } = useContractWallet(chainId)
 
-  // Force gas-tx approvals when batching or using a smart contract wallet.
+  const {
+    isContractWallet,
+    isLoading: isLoadingContractWallet,
+    isError: isContractWalletError,
+  } = useContractWallet(chainId)
+
+  // Force gas-tx approvals when batching, using a smart contract wallet, or bytecode lookup fails.
   const shouldUseSignatures =
-    shouldBatchTransactions || isContractWallet ? false : userShouldUseSignatures
+    shouldBatchTransactions || isContractWallet || isContractWalletError
+      ? false
+      : userShouldUseSignatures
 
   const tokenInAmounts = useMemo(() => {
     if (!tokenInInfo) return [] as RawAmount[]
@@ -159,7 +166,8 @@ export function useSwapSteps({
       isLoadingTokenApprovalSteps ||
       isLoadingRelayerApproval ||
       isSignPermit2Loading ||
-      isLoadingPermit2ApprovalSteps,
+      isLoadingPermit2ApprovalSteps ||
+      isLoadingContractWallet,
     steps,
   }
 }

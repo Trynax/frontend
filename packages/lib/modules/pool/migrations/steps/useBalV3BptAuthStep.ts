@@ -148,7 +148,12 @@ export function useBalV3BptAuthStep({
   const supportedChainId =
     oldPool && isBalV3SupportedChain(oldPool.chainId) ? oldPool.chainId : undefined
 
-  const { isContractWallet } = useContractWallet(supportedChainId)
+  const {
+    isContractWallet,
+    isLoading: isLoadingContractWallet,
+    isError: isContractWalletError,
+  } = useContractWallet(supportedChainId)
+
   const shouldBatchTransactions = useShouldBatchTransactions()
   const [isPermitUnsupported, setIsPermitUnsupported] = useState(false)
 
@@ -156,6 +161,7 @@ export function useBalV3BptAuthStep({
     shouldUseSignatures &&
     !isSafeAccount &&
     !isContractWallet &&
+    !isContractWalletError &&
     !shouldBatchTransactions &&
     !isPermitUnsupported
 
@@ -452,7 +458,7 @@ export function useBalV3BptAuthStep({
   return {
     steps: shouldUsePermit ? [permitStep] : approvalSteps,
     bptPermit: shouldUsePermit ? signedPermit : undefined,
-    isLoading: shouldUsePermit ? false : isApprovalLoading,
+    isLoading: isLoadingContractWallet || (shouldUsePermit ? false : isApprovalLoading),
     shouldUsePermit,
   }
 }

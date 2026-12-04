@@ -14,17 +14,22 @@ export function useContractWallet(targetChainId?: number) {
   const resolvedChainId = targetChainId ?? chainId
   const publicClient = usePublicClient({ chainId: resolvedChainId })
 
-  const { data, isLoading: isBytecodeLoading } = useQuery({
+  const {
+    data,
+    isLoading: isBytecodeLoading,
+    isError,
+  } = useQuery({
     queryKey: ['address-bytecode', resolvedChainId, userAddress],
     queryFn: () => fetchBytecode(publicClient, userAddress),
     enabled: !isUserLoading && !!userAddress && !!publicClient?.getCode,
   })
 
-  if (!isConnected) return { isContractWallet: false, isLoading: isUserLoading }
+  if (!isConnected) return { isContractWallet: false, isLoading: isUserLoading, isError: false }
 
   return {
     isContractWallet: isSmartContractBytecode(data?.bytecode),
     isLoading: isUserLoading || isBytecodeLoading,
+    isError,
   }
 }
 

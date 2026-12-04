@@ -18,7 +18,11 @@ export function useBptTokenApprovals(
   simulationQuery: RemoveLiquiditySimulationQueryResult
 ): { isLoadingTokenApprovalSteps: boolean; tokenApprovalSteps: TransactionStep[] } {
   const isSafeAccount = useIsSafeAccount()
-  const { isContractWallet } = useContractWallet(getChainId(pool.chain))
+
+  const { isContractWallet, isError: isContractWalletError } = useContractWallet(
+    getChainId(pool.chain)
+  )
+
   const { shouldUseSignatures } = useUserSettings()
   const { spenderAddress, rawAmount } = getSimulationQueryData(simulationQuery)
 
@@ -35,7 +39,7 @@ export function useBptTokenApprovals(
       chain: pool.chain,
       approvalAmounts: [bptAmount],
       actionType: 'RemoveLiquidity',
-      enabled: !shouldUseSignatures || isSafeAccount || isContractWallet,
+      enabled: !shouldUseSignatures || isSafeAccount || isContractWallet || isContractWalletError,
     })
 
   return { isLoadingTokenApprovalSteps, tokenApprovalSteps }

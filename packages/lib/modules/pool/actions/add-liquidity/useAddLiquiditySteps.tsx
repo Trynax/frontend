@@ -34,11 +34,18 @@ export function useAddLiquiditySteps({
   const relayerMode = useRelayerMode(pool)
   const shouldSignRelayerApproval = useShouldSignRelayerApproval(chainId, relayerMode)
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
-  const { isContractWallet } = useContractWallet(chainId)
 
-  // Force gas-tx approvals when batching or using a smart contract wallet.
+  const {
+    isContractWallet,
+    isLoading: isLoadingContractWallet,
+    isError: isContractWalletError,
+  } = useContractWallet(chainId)
+
+  // Force gas-tx approvals when batching, using a smart contract wallet, or bytecode lookup fails.
   const shouldUseSignatures =
-    shouldBatchTransactions || isContractWallet ? false : userShouldUseSignatures
+    shouldBatchTransactions || isContractWallet || isContractWalletError
+      ? false
+      : userShouldUseSignatures
 
   const { step: approveRelayerStep, isLoading: isLoadingRelayerApproval } = useApproveRelayerStep(
     chainId,
@@ -130,7 +137,8 @@ export function useAddLiquiditySteps({
       isLoadingTokenApprovalSteps ||
       isLoadingRelayerApproval ||
       isLoadingPermit2ApprovalSteps ||
-      isSignPermit2Loading,
+      isSignPermit2Loading ||
+      isLoadingContractWallet,
     steps,
   }
 }

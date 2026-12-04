@@ -2,6 +2,7 @@
 
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
+import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import { LABELS } from '@repo/lib/shared/labels'
 import { useMandatoryContext } from '@repo/lib/shared/utils/contexts'
 import { isDisabledWithReason } from '@repo/lib/shared/utils/functions/isDisabledWithReason'
@@ -184,7 +185,8 @@ export function useRemoveLiquidityLogic(
     singleTokenOutAddress,
   })
 
-  const transactionSteps = useTransactionSteps(steps, false)
+  const { isLoading: isLoadingContractWallet } = useContractWallet(chainId)
+  const transactionSteps = useTransactionSteps(steps, isLoadingContractWallet)
 
   const removeLiquidityTxHash =
     urlTxHash || transactionSteps.lastTransaction?.result?.data?.transactionHash

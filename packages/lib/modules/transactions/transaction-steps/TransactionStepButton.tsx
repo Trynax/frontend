@@ -152,7 +152,7 @@ export function TransactionStepButton({ step }: Props) {
         <BalAlert
           content={
             <BalAlertContent
-              description="Your wallet recorded this action without returning an on-chain transaction hash, so confirmation status cannot be tracked on this page. Complete any remaining steps in your wallet to finish."
+              description="Your wallet didn't return an on-chain transaction hash, so this page can't track when it confirms. Check the pending transaction in your wallet before submitting again, and reopen this flow after it executes to continue any remaining steps."
               forceColumnMode
               title="Submitted to your wallet"
               wrapText
