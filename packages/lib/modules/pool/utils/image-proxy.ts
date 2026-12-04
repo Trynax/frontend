@@ -1,3 +1,5 @@
+const PROXY_IMAGE_HOSTS = new Set(['assets.coingecko.com', 'coin-images.coingecko.com'])
+
 /**
  * Proxies external image URLs through the Next.js API to avoid CORS issues
  */
@@ -5,22 +7,13 @@ export function proxyExternalImageUrl(originalUrl: string): string {
   try {
     const url = new URL(originalUrl)
 
-    // List of domains that should be proxied
-    const proxyDomains = ['assets.coingecko.com', '*.coingecko.com']
-
-    const isExternal = proxyDomains.some(domain => {
-      if (domain.startsWith('*.')) {
-        // Handle wildcard subdomains
-        const baseDomain = domain.slice(2)
-        return url.hostname === baseDomain || url.hostname.endsWith('.' + baseDomain)
-      }
-
-      return url.hostname === domain
-    })
-
-    const isHttps = url.protocol === 'https:'
-
-    if (!isExternal || !isHttps) {
+    if (
+      url.protocol !== 'https:' ||
+      url.port !== '' ||
+      url.username !== '' ||
+      url.password !== '' ||
+      !PROXY_IMAGE_HOSTS.has(url.hostname)
+    ) {
       return originalUrl
     }
   } catch {
