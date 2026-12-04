@@ -14,8 +14,8 @@ import { fNum } from '@repo/lib/shared/utils/numbers'
 import { ButtonGroupOption } from '@repo/lib/shared/components/btns/button-group/ButtonGroup'
 import {
   PoolActivity,
+  PoolActivityAggregator,
   PoolActivityEl,
-  PoolActivityMetaData,
   PoolActivityTokens,
   SortingBy,
   getPoolActivityTabsList,
@@ -83,7 +83,7 @@ function usePoolActivityLogic() {
 
         const usdValue = valueUSD.toString() ?? ''
         const tokens: PoolActivityTokens[] = []
-        let aggregator: PoolActivityMetaData['aggregator'] = null
+        let aggregators: PoolActivityAggregator[] = []
 
         if (item.__typename === 'GqlPoolAddRemoveEventV3') {
           item.tokens.forEach(token => {
@@ -101,7 +101,7 @@ function usePoolActivityLogic() {
         }
 
         if (item.__typename === 'GqlPoolSwapEventV3') {
-          aggregator = item.aggregator ?? null
+          aggregators = item.aggregators ?? []
 
           const tokenIn =
             getToken(item.tokenIn.address, _chain) ||
@@ -143,7 +143,7 @@ function usePoolActivityLogic() {
             acc.swaps.push([
               elToPush[0],
               elToPush[1],
-              { ...elToPush[2], action: 'swap', aggregator },
+              { ...elToPush[2], action: 'swap', aggregators },
             ])
 
             break
