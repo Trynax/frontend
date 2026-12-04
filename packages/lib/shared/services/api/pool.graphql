@@ -123,7 +123,7 @@ query GetPoolEvents(
         address
         amount
       }
-      aggregator @include(if: $includeAggregator) {
+      aggregators @include(if: $includeAggregator) {
         id
         name
         logoUrl
