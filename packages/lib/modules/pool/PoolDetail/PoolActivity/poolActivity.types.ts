@@ -21,7 +21,7 @@ export type PoolActivityMetaData = {
   usdValue: string
   action: 'swap' | 'add' | 'remove'
   id: string
-  aggregator?: PoolActivityAggregator | null
+  aggregators?: PoolActivityAggregator[]
 }
 
 export type PoolActivityEl = [number, string, PoolActivityMetaData]

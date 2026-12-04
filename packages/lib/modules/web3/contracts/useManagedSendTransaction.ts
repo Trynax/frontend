@@ -112,7 +112,7 @@ export function useManagedSendTransaction({
 
   const writeMutation = useSendTransaction()
 
-  const { txHash, isSafeTxLoading, safeTxError } = useTxHash({
+  const { txHash, isSafeTxLoading, safeTxError, isPendingExternalConfirmation } = useTxHash({
     chainId,
     wagmiTxHash: writeMutation.data,
   })
@@ -157,6 +157,7 @@ export function useManagedSendTransaction({
     result: transactionStatusQuery,
     isSafeTxLoading,
     safeTxError,
+    isPendingExternalConfirmation,
   }
 
   useEffect(() => {

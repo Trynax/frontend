@@ -14,6 +14,7 @@ import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/trans
 import { TransactionStep } from '@repo/lib/modules/transactions/transaction-steps/lib'
 import { usePermit2ApprovalSteps } from '@repo/lib/modules/tokens/approvals/permit2/usePermit2ApprovalSteps'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
+import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import { getNetworkConfig } from '@repo/lib/config/app.config'
 import { hasSomePendingNestedTxInBatch } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.helpers'
 
@@ -34,9 +35,17 @@ export function useAddLiquiditySteps({
   const shouldSignRelayerApproval = useShouldSignRelayerApproval(chainId, relayerMode)
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
 
-  // When batching, force gas-tx approvals so the whole flow (approvals + add
-  // liquidity) is one atomic batch instead of a free signature + a separate gas batch.
-  const shouldUseSignatures = shouldBatchTransactions ? false : userShouldUseSignatures
+  const {
+    isContractWallet,
+    isLoading: isLoadingContractWallet,
+    isError: isContractWalletError,
+  } = useContractWallet(chainId)
+
+  // Force gas-tx approvals when batching, using a smart contract wallet, or bytecode lookup fails.
+  const shouldUseSignatures =
+    shouldBatchTransactions || isContractWallet || isContractWalletError
+      ? false
+      : userShouldUseSignatures
 
   const { step: approveRelayerStep, isLoading: isLoadingRelayerApproval } = useApproveRelayerStep(
     chainId,
@@ -128,7 +137,8 @@ export function useAddLiquiditySteps({
       isLoadingTokenApprovalSteps ||
       isLoadingRelayerApproval ||
       isLoadingPermit2ApprovalSteps ||
-      isSignPermit2Loading,
+      isSignPermit2Loading ||
+      isLoadingContractWallet,
     steps,
   }
 }

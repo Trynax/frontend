@@ -123,7 +123,7 @@ export function useManagedTransaction({
 
   const writeQuery = useWriteContract()
 
-  const { txHash, isSafeTxLoading, safeTxError } = useTxHash({
+  const { txHash, isSafeTxLoading, safeTxError, isPendingExternalConfirmation } = useTxHash({
     chainId,
     wagmiTxHash: mockedTxHash ?? writeQuery.data,
   })
@@ -144,6 +144,7 @@ export function useManagedTransaction({
     result: transactionStatusQuery,
     isSafeTxLoading,
     safeTxError,
+    isPendingExternalConfirmation,
   }
 
   useEffect(() => {

@@ -11,7 +11,7 @@ import { AlertStatus, ToastId, useToast } from '@chakra-ui/react'
 import { milliseconds } from 'date-fns'
 import { keyBy, orderBy, take, omit } from 'lodash'
 import { ReactNode, createContext, useEffect, useState } from 'react'
-import { Hash } from 'viem'
+import { Hash, isHash } from 'viem'
 import { useConfig } from 'wagmi'
 import { waitForTransactionReceipt, getCallsStatus } from 'wagmi/actions'
 import { getWaitForReceiptTimeout } from '../web3/contracts/wagmi-helpers'
@@ -73,6 +73,15 @@ const TransactionStatusToastStatusMapping: Record<TransactionStatus, AlertStatus
   unknown: 'warning',
 }
 
+export function sanitizeStoredTransactions(raw: Record<string, TrackedTransaction>): {
+  cleaned: Record<string, TrackedTransaction>
+  didPrune: boolean
+} {
+  const entries = Object.entries(raw)
+  const valid = entries.filter(([, tx]) => tx?.type !== 'standard' || isHash(tx.hash))
+  return { cleaned: Object.fromEntries(valid), didPrune: valid.length !== entries.length }
+}
+
 export function useRecentTransactionsLogic() {
   const [transactions, setTransactions] = useState<Record<string, TrackedTransaction>>({})
   const toast = useToast()
@@ -106,6 +115,8 @@ export function useRecentTransactionsLogic() {
     // nor can we render multiple useWaitForTransaction hooks
     // so we use the underlying viem call to get the transactions confirmation status
     for (const tx of unconfirmedTransactions) {
+      if (!isHash(tx.hash)) continue
+
       try {
         const receipt = await waitForTransactionReceipt(config, {
           hash: tx.hash,
@@ -261,11 +272,21 @@ export function useRecentTransactionsLogic() {
       const _recentTransactions = localStorage.getItem(RECENT_TRANSACTIONS_KEY)
 
       if (_recentTransactions) {
-        const recentTransactions = JSON.parse(_recentTransactions)
-        setTransactions(recentTransactions)
+        const parsedTransactions = JSON.parse(_recentTransactions) as Record<
+          string,
+          TrackedTransaction
+        >
+
+        const { cleaned, didPrune } = sanitizeStoredTransactions(parsedTransactions)
+
+        if (didPrune) {
+          updateLocalStorage(cleaned)
+        }
+
+        setTransactions(cleaned)
         // confirm the status of any past confirming transactions
         // on load
-        waitForUnconfirmedTransactions(recentTransactions)
+        waitForUnconfirmedTransactions(cleaned)
       }
     }
 
