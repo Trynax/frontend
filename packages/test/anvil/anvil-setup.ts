@@ -35,6 +35,12 @@ export type NetworkSetup = {
   fallBackRpc: string | undefined
   port: number
   forkBlockNumber?: bigint
+  /**
+   * Blocks behind latest head to fork from when `forkBlockNumber` is omitted.
+   * Avoids both dRPC cross-node tip lag (forking raw `latest`) and historical
+   * state pruning on non-archive upstreams (pinning an aging block).
+   */
+  forkBlockLag?: bigint
 }
 
 export const defaultAnvilTestPrivateKey =
@@ -71,8 +77,9 @@ const ANVIL_PORTS: Record<ChainIdWithFork, number> = {
 }
 
 /*
- * Set forkBlockNumber to be after the highest block number used in any test for a chain.
- * Alternatively, omitting forkBlockNumber forks from latest, but can cause flaky tests
+ * Set forkBlockNumber for chains whose integration tests assert pinned historical state.
+ * For chains that only need recent state, set forkBlockLag to fork at `latest - forkBlockLag`
+ * so tests stay behind cross-node tip lag while remaining inside non-archive state retention.
  */
 export const ANVIL_NETWORKS: Record<ChainIdWithFork, NetworkSetup> = {
   [mainnet.id]: {
@@ -91,13 +98,13 @@ export const ANVIL_NETWORKS: Record<ChainIdWithFork, NetworkSetup> = {
     chainId: base.id,
     fallBackRpc: 'https://base.gateway.tenderly.co',
     port: ANVIL_PORTS[base.id],
-    forkBlockNumber: 58710000n,
+    forkBlockLag: 10n,
   },
   [monad.id]: {
     chainId: monad.id,
     fallBackRpc: 'https://monad.gateway.tenderly.co',
     port: ANVIL_PORTS[monad.id],
-    forkBlockNumber: 124813000n,
+    forkBlockLag: 100n,
   },
 }
 
@@ -139,4 +146,75 @@ export function getForkUrl(chainId: ChainIdWithFork, verbose = false): string {
   }
 
   return network.fallBackRpc
+}
+
+const FORK_BLOCK_FETCH_TIMEOUT_MS = 10_000
+const FORK_BLOCK_MAX_ATTEMPTS = 3
+
+export async function resolveForkBlockNumber(
+  forkUrl: string,
+  network: Pick<NetworkSetup, 'chainId' | 'forkBlockNumber' | 'forkBlockLag'>,
+  fetchImpl: typeof fetch = fetch
+): Promise<bigint | undefined> {
+  if (network.forkBlockNumber !== undefined) {
+    return network.forkBlockNumber
+  }
+
+  if (network.forkBlockLag === undefined) {
+    return undefined
+  }
+
+  if (network.forkBlockLag < 0n) {
+    throw new Error(
+      `Invalid negative forkBlockLag (${network.forkBlockLag}) for chain ${network.chainId}`
+    )
+  }
+
+  let lastError: unknown
+
+  for (let attempt = 1; attempt <= FORK_BLOCK_MAX_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetchImpl(forkUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
+        signal: AbortSignal.timeout(FORK_BLOCK_FETCH_TIMEOUT_MS),
+      })
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} ${response.statusText}`)
+      }
+
+      const payload = (await response.json()) as {
+        result?: unknown
+        error?: { code?: number; message?: string }
+      }
+
+      if (payload.error) {
+        throw new Error(
+          `RPC error ${payload.error.code ?? 'unknown'}: ${payload.error.message ?? 'unknown error'}`
+        )
+      }
+
+      if (typeof payload.result !== 'string' || !/^0x[0-9a-fA-F]+$/.test(payload.result)) {
+        throw new Error(`Unexpected eth_blockNumber result: ${String(payload.result)}`)
+      }
+
+      const headBlock = BigInt(payload.result)
+
+      return headBlock > network.forkBlockLag ? headBlock - network.forkBlockLag : 0n
+    } catch (error) {
+      lastError = error
+
+      if (attempt < FORK_BLOCK_MAX_ATTEMPTS) {
+        await new Promise(resolve => setTimeout(resolve, 250 * attempt))
+      }
+    }
+  }
+
+  throw new Error(
+    `Failed to resolve dynamic fork block for chain ${network.chainId} after ${FORK_BLOCK_MAX_ATTEMPTS} attempts: ${
+      lastError instanceof Error ? lastError.message : String(lastError)
+    }`
+  )
 }
