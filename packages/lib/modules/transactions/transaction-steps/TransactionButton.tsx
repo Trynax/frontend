@@ -30,6 +30,7 @@ export function ManagedTransactionButton({
     transaction.simulation.status,
     transaction.result.status,
     transaction.safeTxError,
+    transaction.isPendingExternalConfirmation,
   ])
 
   return <TransactionStepButton step={{ labels: params.labels, ...transaction }} />
@@ -50,6 +51,7 @@ export function ManagedSendTransactionButton({
     transaction.simulation.status,
     transaction.result.status,
     transaction.safeTxError,
+    transaction.isPendingExternalConfirmation,
   ])
 
   return <TransactionStepButton step={{ labels: params.labels, ...transaction }} />
@@ -70,6 +72,7 @@ export function ManagedErc20TransactionButton({
     transaction.simulation.status,
     transaction.result.status,
     transaction.safeTxError,
+    transaction.isPendingExternalConfirmation,
   ])
 
   return (

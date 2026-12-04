@@ -16,6 +16,8 @@ import { GatewayTransactionDetails } from '@safe-global/safe-apps-sdk'
 import { getSafeAppsSdk } from './safe/safe.helpers'
 import { useRecentTransactions } from '../RecentTransactionsProvider'
 import { Address } from 'viem'
+import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
+import { BalAlertContent } from '@repo/lib/shared/components/alerts/BalAlertContent'
 
 interface Props {
   step: {
@@ -50,11 +52,21 @@ export function TransactionStepButton({ step }: Props) {
     transactionState === TransactionState.Preparing ||
     step.isSafeTxLoading
 
+  const isPendingExternalConfirmation = Boolean(step.isPendingExternalConfirmation && !isComplete)
+
+  const isAwaitingExternalConfirmation =
+    isPendingExternalConfirmation && !isSubmitting && transactionState !== TransactionState.Loading
+
   const hasSimulationError = simulation.isError
   const isIdle = isConnected && simulation.isStale && !simulation.data
 
   const isButtonDisabled =
-    isButtonLoading || hasSimulationError || isIdle || isComplete || !executeAsync // no executeAsync is undefined while the txConfig is being built
+    isButtonLoading ||
+    hasSimulationError ||
+    isIdle ||
+    isComplete ||
+    isPendingExternalConfirmation ||
+    !executeAsync // no executeAsync is undefined while the txConfig is being built
 
   const toast = useToast()
 
@@ -78,6 +90,7 @@ export function TransactionStepButton({ step }: Props) {
 
   function getButtonLabel() {
     if (executionError) return labels.init
+    if (isAwaitingExternalConfirmation) return 'Submitted to wallet'
 
     const effectiveTransactionState =
       isSubmitting &&
@@ -134,6 +147,19 @@ export function TransactionStepButton({ step }: Props) {
       {isConnected && shouldChangeNetwork && <NetworkSwitchButton chainId={chainId} />}
       {safeTxHash && safeTxDetails?.txStatus && (
         <MultisigStatus chainId={chainId} details={safeTxDetails} />
+      )}
+      {isAwaitingExternalConfirmation && (
+        <BalAlert
+          content={
+            <BalAlertContent
+              description="Your wallet didn't return an on-chain transaction hash, so this page can't track when it confirms. Check the pending transaction in your wallet before submitting again, and reopen this flow after it executes to continue any remaining steps."
+              forceColumnMode
+              title="Submitted to your wallet"
+              wrapText
+            />
+          }
+          status="info"
+        />
       )}
 
       {!shouldChangeNetwork && isConnected && (

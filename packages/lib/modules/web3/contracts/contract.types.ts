@@ -21,6 +21,7 @@ export type TransactionBundle = {
   execution: TransactionExecution
   result: TransactionResult
   safeTxError?: Error | null
+  isPendingExternalConfirmation?: boolean
 }
 
 export type AbiItem = Abi[number]

@@ -27,6 +27,7 @@ import { isEmpty, orderBy } from 'lodash'
 import { Activity, ArrowUpRight, Check, Clock, X, XOctagon } from 'lucide-react'
 import { getChainId, getChainShortName } from '@repo/lib/config/app.config'
 import { getBlockExplorerTxUrl } from '../../utils/blockExplorer'
+import { isHash } from 'viem'
 import { getSafeWebUrl } from '@repo/lib/modules/transactions/transaction-steps/safe/safe.helpers'
 import { formatDistanceToNowAbbr } from '../../utils/time'
 
@@ -87,7 +88,9 @@ function TransactionRow({ transaction }: { transaction: TrackedTransaction }) {
           transaction.safeTxAddress,
           transaction.safeTxId
         )
-      : getBlockExplorerTxUrl(transaction.hash, transaction.chain)
+      : isHash(transaction.hash)
+        ? getBlockExplorerTxUrl(transaction.hash, transaction.chain)
+        : undefined
 
   return (
     <HStack align="start" key={transaction.hash} py="sm" w="95%">
@@ -103,9 +106,11 @@ function TransactionRow({ transaction }: { transaction: TrackedTransaction }) {
             {transaction.chain ? getChainShortName(transaction.chain) : 'Unknown'},&nbsp;
             {formatDistanceToNowAbbr(new Date(transaction.timestamp))}
           </Text>
-          <Link color="grayText" href={txLink} isExternal>
-            <ArrowUpRight size={16} />
-          </Link>
+          {txLink && (
+            <Link color="grayText" href={txLink} isExternal>
+              <ArrowUpRight size={16} />
+            </Link>
+          )}
         </HStack>
       </VStack>
     </HStack>

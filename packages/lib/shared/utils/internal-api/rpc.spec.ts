@@ -566,4 +566,117 @@ describe('postRpcCall', () => {
       { level: 'error', status: 429 },
     ])
   })
+
+  it('validates 32-byte tx hashes on single requests and per item in batches (200 and 400)', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const sig65 = `0x${'ab'.repeat(65)}`
+    const validHash = `0x${'cd'.repeat(32)}`
+
+    // Single invalid requests -> 400 -32602 without calling upstream
+    for (const method of ['eth_getTransactionByHash', 'eth_getTransactionReceipt']) {
+      for (const params of [[sig65], ['0x1234'], [], [validHash, 'extra'], undefined]) {
+        const res = await postRpcCall(
+          buildRpcRequest({ jsonrpc: '2.0', id: 77, method, ...(params ? { params } : {}) }),
+          'SEPOLIA' as GqlChain
+        )
+
+        expect(res.status).toBe(400)
+        expect(await res.json()).toMatchObject({ jsonrpc: '2.0', id: 77, error: { code: -32602 } })
+      }
+    }
+
+    // All-invalid batch -> 400 array without calling upstream
+    const allInvalidRes = await postRpcCall(
+      buildRpcRequest([
+        { jsonrpc: '2.0', id: 10, method: 'eth_getTransactionReceipt', params: [sig65] },
+        { jsonrpc: '2.0', id: 11, method: 'eth_getTransactionByHash', params: ['0x1234'] },
+      ]),
+      'SEPOLIA' as GqlChain
+    )
+
+    expect(allInvalidRes.status).toBe(400)
+
+    expect(await allInvalidRes.json()).toMatchObject([
+      { id: 10, error: { code: -32602 } },
+      { id: 11, error: { code: -32602 } },
+    ])
+
+    expect(fetchSpy).not.toHaveBeenCalled()
+
+    // Mixed batch -> forwards only valid siblings and merges on both HTTP 200 and structured HTTP 400
+    fetchSpy
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ jsonrpc: '2.0', id: 78, result: null }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            { jsonrpc: '2.0', id: 2, result: '0x123' },
+            { jsonrpc: '2.0', id: 3, result: { hash: validHash } },
+          ]),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            { jsonrpc: '2.0', id: 2, error: { code: -32602, message: 'Invalid params' } },
+            { jsonrpc: '2.0', id: 3, result: { hash: validHash } },
+          ]),
+          { status: 400 }
+        )
+      )
+
+    const validSingleRes = await postRpcCall(
+      buildRpcRequest({
+        jsonrpc: '2.0',
+        id: 78,
+        method: 'eth_getTransactionReceipt',
+        params: [validHash],
+      }),
+      'SEPOLIA' as GqlChain
+    )
+
+    expect(validSingleRes.status).toBe(200)
+
+    const mixed200Res = await postRpcCall(
+      buildRpcRequest([
+        { jsonrpc: '2.0', id: 1, method: 'eth_getTransactionReceipt', params: [sig65] },
+        { jsonrpc: '2.0', id: 2, method: 'eth_blockNumber', params: [] },
+        { jsonrpc: '2.0', id: 3, method: 'eth_getTransactionByHash', params: [validHash] },
+      ]),
+      'SEPOLIA' as GqlChain
+    )
+
+    expect(mixed200Res.status).toBe(200)
+    expect(JSON.parse(String(fetchSpy.mock.calls[1]?.[1]?.body))).toHaveLength(2)
+
+    expect(await mixed200Res.json()).toMatchObject([
+      { id: 1, error: { code: -32602 } },
+      { id: 2, result: '0x123' },
+      { id: 3, result: { hash: validHash } },
+    ])
+
+    const mixed400Res = await postRpcCall(
+      buildRpcRequest([
+        { jsonrpc: '2.0', id: 1, method: 'eth_getTransactionReceipt', params: [sig65] },
+        { jsonrpc: '2.0', id: 2, method: 'eth_call', params: ['bad'] },
+        { jsonrpc: '2.0', id: 3, method: 'eth_getTransactionByHash', params: [validHash] },
+      ]),
+      'SEPOLIA' as GqlChain
+    )
+
+    expect(mixed400Res.status).toBe(400)
+
+    expect(await mixed400Res.json()).toMatchObject([
+      { id: 1, error: { code: -32602 } },
+      { id: 2, error: { code: -32602 } },
+      { id: 3, result: { hash: validHash } },
+    ])
+
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
 })

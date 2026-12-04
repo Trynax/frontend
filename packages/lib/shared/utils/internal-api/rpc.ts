@@ -1,5 +1,6 @@
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 import { NextRequest } from 'next/server'
+import { isHash } from 'viem'
 import type { GqlChain } from '../../services/api/generated/graphql'
 import { chainIdHexForChain, drpcUrl } from '../rpc'
 import { logServerEvent, stripServerSecrets } from '../server-log'
@@ -36,6 +37,11 @@ const CACHEABLE_CHAIN_METHODS = new Set<string>([
   'eth_blockNumber',
   'eth_gasPrice',
   'eth_maxPriorityFeePerGas',
+])
+
+const TX_HASH_PARAM_RPC_METHODS = new Set<string>([
+  'eth_getTransactionByHash',
+  'eth_getTransactionReceipt',
 ])
 
 const JSON_RPC_CLIENT_ERROR_CODES = new Set<number>([-32700, -32600, -32602])
@@ -195,6 +201,65 @@ function normalizeJsonRpcId(id: unknown): string | number | null {
   return typeof id === 'number' || typeof id === 'string' ? id : null
 }
 
+type JsonRpcErrorEntry = {
+  jsonrpc: '2.0'
+  id: string | number | null
+  error: { code: number; message: string }
+}
+
+function getInvalidTxHashError(item: unknown): JsonRpcErrorEntry | null {
+  const record = item as { id?: unknown; method?: unknown; params?: unknown }
+
+  if (typeof record?.method !== 'string' || !TX_HASH_PARAM_RPC_METHODS.has(record.method)) {
+    return null
+  }
+
+  const hash = Array.isArray(record.params) && record.params.length === 1 ? record.params[0] : null
+  if (typeof hash === 'string' && isHash(hash)) return null
+
+  return {
+    jsonrpc: '2.0',
+    id: normalizeJsonRpcId(record.id),
+    error: { code: -32602, message: `Invalid transaction hash parameter for ${record.method}` },
+  }
+}
+
+function mergeBatchResponse(
+  responseText: string,
+  totalLength: number,
+  validEntries: { index: number; item: unknown }[],
+  localErrors: Map<number, JsonRpcErrorEntry>
+): unknown[] | null {
+  try {
+    const parsed = JSON.parse(responseText) as unknown
+
+    const isRpcObj = (v: unknown) =>
+      Boolean(
+        v &&
+        typeof v === 'object' &&
+        !Array.isArray(v) &&
+        (v as { jsonrpc?: unknown }).jsonrpc === '2.0'
+      )
+
+    const upstream =
+      Array.isArray(parsed) && parsed.every(isRpcObj)
+        ? parsed
+        : validEntries.length === 1 && isRpcObj(parsed)
+          ? [parsed]
+          : null
+
+    if (!upstream) return null
+    if (upstream.length !== validEntries.length) return [...upstream, ...localErrors.values()]
+
+    const merged: unknown[] = new Array(totalLength)
+    localErrors.forEach((err, i) => (merged[i] = err))
+    validEntries.forEach((entry, i) => (merged[entry.index] = upstream[i]))
+    return merged
+  } catch {
+    return null
+  }
+}
+
 function validateJsonRpcPayload(parsed: unknown): Response | null {
   if (!parsed || typeof parsed !== 'object') {
     return createBadRequestResponse('Invalid JSON-RPC request body')
@@ -328,6 +393,27 @@ export async function postRpcCall(request: NextRequest, chain: GqlChain): Promis
   const validationError = validateJsonRpcPayload(rpcBody)
   if (validationError) return validationError
 
+  const localBatchErrors = new Map<number, JsonRpcErrorEntry>()
+  const validBatchEntries: { index: number; item: unknown }[] = []
+
+  if (Array.isArray(rpcBody)) {
+    rpcBody.forEach((item, index) => {
+      const err = getInvalidTxHashError(item)
+      if (err) localBatchErrors.set(index, err)
+      else validBatchEntries.push({ index, item })
+    })
+
+    if (validBatchEntries.length === 0) {
+      return Response.json(
+        rpcBody.map((_, i) => localBatchErrors.get(i)),
+        { status: 400 }
+      )
+    }
+  } else {
+    const err = getInvalidTxHashError(rpcBody)
+    if (err) return Response.json(err, { status: 400 })
+  }
+
   if (Array.isArray(rpcBody) && rpcBody.length > 1) {
     const batchRateLimit = rpcRateLimiter.consume(request, rpcBody.length - 1)
     if (batchRateLimit) return batchRateLimit
@@ -372,7 +458,15 @@ export async function postRpcCall(request: NextRequest, chain: GqlChain): Promis
     return Response.json({ error: 'DRPC_API_KEY is missing' }, { status: 500 })
   }
 
-  const rpcMethod = extractRpcMethod(rpcBody)
+  const hasPartialBatchErrors = Array.isArray(rpcBody) && localBatchErrors.size > 0
+
+  const forwardPayload = hasPartialBatchErrors
+    ? validBatchEntries.map(entry => entry.item)
+    : rpcBody
+
+  const forwardBodyText = hasPartialBatchErrors ? JSON.stringify(forwardPayload) : bodyResult.text
+
+  const rpcMethod = extractRpcMethod(forwardPayload)
   const rpcUrl = drpcUrl(chain, drpcKey)
 
   try {
@@ -455,7 +549,7 @@ export async function postRpcCall(request: NextRequest, chain: GqlChain): Promis
       headers: {
         'content-type': 'application/json',
       },
-      body: bodyResult.text,
+      body: forwardBodyText,
       signal: AbortSignal.timeout(UPSTREAM_RPC_TIMEOUT_MS),
       next: {
         revalidate: 0,
@@ -476,6 +570,17 @@ export async function postRpcCall(request: NextRequest, chain: GqlChain): Promis
         rpcMethod,
         message: `[rpc-proxy] ${chain} HTTP ${rpcResponse.status}`,
       })
+    }
+
+    if (hasPartialBatchErrors) {
+      const merged = mergeBatchResponse(
+        responseText,
+        (rpcBody as unknown[]).length,
+        validBatchEntries,
+        localBatchErrors
+      )
+
+      if (merged) return Response.json(merged, { status: rpcResponse.status })
     }
 
     return new Response(responseText, {

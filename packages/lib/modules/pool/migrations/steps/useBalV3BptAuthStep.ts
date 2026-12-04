@@ -10,6 +10,7 @@ import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsPro
 import { ConnectWallet } from '@repo/lib/modules/web3/ConnectWallet'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { useIsSafeAccount } from '@repo/lib/modules/web3/safe.hooks'
+import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import {
   SignatureState,
   isSignatureDisabled,
@@ -143,14 +144,26 @@ export function useBalV3BptAuthStep({
   const { userAddress, isConnected } = useUserAccount()
   const { shouldUseSignatures } = useUserSettings()
   const isSafeAccount = useIsSafeAccount()
+
+  const supportedChainId =
+    oldPool && isBalV3SupportedChain(oldPool.chainId) ? oldPool.chainId : undefined
+
+  const {
+    isContractWallet,
+    isLoading: isLoadingContractWallet,
+    isError: isContractWalletError,
+  } = useContractWallet(supportedChainId)
+
   const shouldBatchTransactions = useShouldBatchTransactions()
   const [isPermitUnsupported, setIsPermitUnsupported] = useState(false)
 
   const shouldUsePermit =
-    shouldUseSignatures && !isSafeAccount && !shouldBatchTransactions && !isPermitUnsupported
-
-  const supportedChainId =
-    oldPool && isBalV3SupportedChain(oldPool.chainId) ? oldPool.chainId : undefined
+    shouldUseSignatures &&
+    !isSafeAccount &&
+    !isContractWallet &&
+    !isContractWalletError &&
+    !shouldBatchTransactions &&
+    !isPermitUnsupported
 
   const publicClient = usePublicClient({ chainId: supportedChainId })
   const { sdkClient, isLoading: isWalletLoading } = useSdkWalletClient()
@@ -445,7 +458,7 @@ export function useBalV3BptAuthStep({
   return {
     steps: shouldUsePermit ? [permitStep] : approvalSteps,
     bptPermit: shouldUsePermit ? signedPermit : undefined,
-    isLoading: shouldUsePermit ? false : isApprovalLoading,
+    isLoading: isLoadingContractWallet || (shouldUsePermit ? false : isApprovalLoading),
     shouldUsePermit,
   }
 }

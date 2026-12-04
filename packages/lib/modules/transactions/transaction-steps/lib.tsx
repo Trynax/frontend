@@ -195,6 +195,10 @@ export function getTransactionState(transactionBundle?: TransactionBundle): Tran
     return TransactionState.Error
   }
 
+  if (transactionBundle.isPendingExternalConfirmation) {
+    return TransactionState.Ready
+  }
+
   // Once a transaction hash has been submitted, stay in Confirming until the receipt
   // resolves or errors so the action button never flashes back to Ready mid-flight.
   if (execution.data) {
