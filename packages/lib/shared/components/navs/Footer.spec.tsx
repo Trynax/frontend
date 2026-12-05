@@ -5,7 +5,7 @@ import { MaxyzLogo } from '../icons/logos/MaxyzLogo'
 import { Footer } from './Footer'
 
 describe('Footer', () => {
-  it('renders Build, Use, and Info columns, DefiLlama social button, and MAXYZ attribution', () => {
+  it('renders Build, Use, and Info columns, DefiLlama and DeBank social buttons, and MAXYZ attribution', () => {
     render(
       <Footer
         attributionLogo={<MaxyzLogo height={18} />}
@@ -34,6 +34,16 @@ describe('Footer', () => {
     expect(defiLlamaLink).toHaveAttribute('href', 'https://defillama.com/protocol/frontier-finance')
     expect(defiLlamaLink).toHaveAttribute('target', '_blank')
     expect(defiLlamaLink.querySelector('svg')).not.toBeNull()
+
+    const deBankLink = screen.getByRole('link', { name: 'DeBank' })
+
+    expect(deBankLink).toHaveAttribute(
+      'href',
+      'https://debank.com/profile/0xFF00009C1A83Ec25434522ef355b99e9a70000FF'
+    )
+
+    expect(deBankLink).toHaveAttribute('target', '_blank')
+    expect(deBankLink.querySelector('svg')).not.toBeNull()
 
     const attributionLink = screen.getByRole('link', { name: 'Built by MAXYZ' })
     expect(attributionLink).toHaveAttribute('href', 'https://maxyz.xyz')
