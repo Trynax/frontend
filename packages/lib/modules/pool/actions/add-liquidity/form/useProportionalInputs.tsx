@@ -16,6 +16,7 @@ import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { bn } from '@repo/lib/shared/utils/numbers'
 import { formatUnits } from 'viem'
+import { useEffect } from 'react'
 import { isBoosted } from '../../../pool.helpers'
 import { usePool } from '../../../PoolProvider'
 import { LiquidityActionHelpers, isEmptyHumanAmount } from '../../LiquidityActionHelpers'
@@ -28,6 +29,9 @@ export function useProportionalInputs() {
   const {
     helpers,
     tokens,
+    humanAmountsIn,
+    referenceAmountAddress,
+    wantsProportional,
     setHumanAmountsIn,
     clearAmountsIn,
     wethIsEth,
@@ -40,6 +44,66 @@ export function useProportionalInputs() {
 
   const { data: poolStateWithBalances, isLoading: isPoolStateWithBalancesLoading } =
     usePoolStateWithBalancesQuery(pool)
+
+  useEffect(() => {
+    if (
+      !wantsProportional ||
+      !poolStateWithBalances ||
+      tokens.length < 2 ||
+      humanAmountsIn.length !== 1
+    ) {
+      return
+    }
+
+    const pendingAmount = humanAmountsIn[0]!
+    const humanAmount = pendingAmount.humanAmount
+
+    if (
+      !humanAmount ||
+      isEmptyHumanAmount(humanAmount) ||
+      !isSameAddress(pendingAmount.tokenAddress, referenceAmountAddress)
+    ) {
+      return
+    }
+
+    const token = tokens.find(token => isSameAddress(token.address, pendingAmount.tokenAddress))
+    if (!token) return
+
+    const proportionalAmounts = _calculateProportionalHumanAmountsIn({
+      token,
+      humanAmount,
+      helpers,
+      wethIsEth,
+      wrapUnderlying,
+      poolStateWithBalances,
+    }).map(amount =>
+      isSameAddress(amount.tokenAddress, pendingAmount.tokenAddress)
+        ? { ...amount, humanAmount }
+        : amount
+    )
+
+    if (proportionalAmounts.length !== tokens.length) return
+
+    setHumanAmountsIn(current => {
+      const latestAmount = current[0]
+      return current.length === 1 &&
+        latestAmount &&
+        isSameAddress(latestAmount.tokenAddress, pendingAmount.tokenAddress) &&
+        latestAmount.humanAmount === humanAmount
+        ? proportionalAmounts
+        : current
+    })
+  }, [
+    wantsProportional,
+    poolStateWithBalances,
+    humanAmountsIn,
+    referenceAmountAddress,
+    tokens,
+    helpers,
+    wethIsEth,
+    wrapUnderlying,
+    setHumanAmountsIn,
+  ])
 
   function handleProportionalHumanInputChange(token: ApiToken, humanAmount: HumanAmount) {
     const tokenAddress = token.address as Address

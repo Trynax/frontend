@@ -14,6 +14,7 @@ import {
   areEmptyAmounts,
   filterHumanAmountsIn,
   injectNativeAsset,
+  isEmptyHumanAmount,
   replaceWrappedWithNativeAsset,
   requiresProportionalInput,
   supportsNestedActions,
@@ -160,6 +161,20 @@ export function useAddLiquidityLogic(
   }
 
   const tokensWithNativeAsset = replaceWrappedWithNativeAsset(tokens, nativeAsset)
+  const formTokens = wethIsEth && supportsWethIsEth(pool) ? tokensWithNativeAsset : tokens
+
+  const hasCompleteProportionalAmounts =
+    !wantsProportional ||
+    (humanAmountsIn.length === formTokens.length &&
+      formTokens.every(token =>
+        humanAmountsIn.some(
+          amount =>
+            isSameAddress(amount.tokenAddress, token.address as Address) &&
+            !isEmptyHumanAmount(amount.humanAmount)
+        )
+      ))
+
+  const amountsForQuoteAndSteps = hasCompleteProportionalAmounts ? humanAmountsIn : []
   const totalUSDValue = isLoadingTokenPrices ? '0' : usdValueFor(humanAmountsIn)
 
   const { isMinimumDepositMet, errors: minimumDepositErrors } = useIsMinimumDepositMet({
@@ -170,18 +185,18 @@ export function useAddLiquidityLogic(
   /**
    * Queries
    */
-  const enabled = !urlTxHash && isMinimumDepositMet
+  const enabled = !urlTxHash && isMinimumDepositMet && hasCompleteProportionalAmounts
 
   const simulationQuery = useAddLiquiditySimulationQuery({
     handler,
-    humanAmountsIn,
+    humanAmountsIn: amountsForQuoteAndSteps,
     enabled,
     referenceAmountAddress,
   })
 
   const priceImpactQuery = useAddLiquidityPriceImpactQuery({
     handler,
-    humanAmountsIn,
+    humanAmountsIn: amountsForQuoteAndSteps,
     enabled,
   })
 
@@ -192,7 +207,7 @@ export function useAddLiquidityLogic(
   const { steps, isLoadingSteps } = useAddLiquiditySteps({
     helpers,
     handler,
-    humanAmountsIn,
+    humanAmountsIn: amountsForQuoteAndSteps,
     simulationQuery,
     slippage,
     wantsProportional,
@@ -209,6 +224,8 @@ export function useAddLiquidityLogic(
   const hasQuoteContext = !!simulationQuery.data
 
   async function refetchQuote() {
+    if (!hasCompleteProportionalAmounts) return
+
     if (wantsProportional) {
       /*
       This is the only edge-case where the SDK needs pool onchain data from the frontend
@@ -230,6 +247,7 @@ export function useAddLiquidityLogic(
       areEmptyAmounts(humanAmountsIn),
       'You need to input one or more valid token amounts in the fields above',
     ],
+    [!hasCompleteProportionalAmounts, 'Waiting for pool state to calculate proportional amounts'],
     [!isMinimumDepositMet, 'Minimum deposit not met for the pool'],
     [hasValidationErrors, 'Fix the errors in token inputs'],
     [
@@ -266,7 +284,7 @@ export function useAddLiquidityLogic(
     transactionSteps,
     lastTransaction: transactionSteps.lastTransaction,
     humanAmountsIn,
-    tokens: wethIsEth && supportsWethIsEth(pool) ? tokensWithNativeAsset : tokens,
+    tokens: formTokens,
     validTokens,
     totalUSDValue,
     simulationQuery,
