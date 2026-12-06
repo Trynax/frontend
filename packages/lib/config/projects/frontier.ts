@@ -42,9 +42,6 @@ export const ProjectConfigFrontier: ProjectConfig = {
   delegateOwner: '0xba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1b',
   // Merkl supports Mainnet, Base, and Monad; Sepolia is unsupported (api.merkl.xyz returns 400).
   merklRewardsChains: [GqlChainValues.Mainnet, GqlChainValues.Base, GqlChainValues.Monad],
-  kyberswap: {
-    clientId: 'frontier-finance',
-  },
   options: {
     poolDisplayType: PoolDisplayType.TokenPills,
     hidePoolTags: ['DYNAMIC_ECLP', 'VE8020'],

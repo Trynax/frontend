@@ -14,8 +14,6 @@ type Props = {
   chainId: number
   currentStep: TransactionStep
   onTransactionChange: (transaction: ManagedResult) => void
-  // Called when the wallet refuses the batch (e.g. to retry with smaller batches)
-  onSubmitError?: (error: Error) => void
 }
 
 /*
@@ -28,7 +26,6 @@ export function TransactionBatchButton({
   chainId,
   currentStep,
   onTransactionChange,
-  onSubmitError,
 }: Props) {
   const { shouldChangeNetwork, networkSwitchButtonProps } = useChainSwitch(chainId)
 
@@ -48,11 +45,6 @@ export function TransactionBatchButton({
   }, [isBatchActive, setIsBatchSubmitting])
 
   const isBatchReady = isTxBatchReady(currentStep)
-
-  useEffect(() => {
-    if (submitter.error) onSubmitError?.(submitter.error)
-    // Report each error once, not on every onSubmitError identity change
-  }, [submitter.error])
 
   async function handleOnClick() {
     if (!isBatchReady) return

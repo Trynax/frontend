@@ -211,9 +211,4 @@ export interface ProjectConfig {
   partnerCards?: PartnerCard[]
   merklRewardsChains: GqlChain[]
   promoItems?: PromoItem[]
-  /** KyberSwap Aggregator API integration (used by the zap page as an alternative liquidity source) */
-  kyberswap?: {
-    /** Sent as the `x-client-id` header and the onchain `source` tag */
-    clientId: string
-  }
 }
