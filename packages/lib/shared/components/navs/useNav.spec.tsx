@@ -20,6 +20,7 @@ describe('useNav', () => {
     expect(result.current.defaultAppLinks).toEqual([
       { href: '/pools', label: 'Pools' },
       { href: '/swap', label: 'Swap' },
+      { href: '/zap', label: 'Zap' },
       { href: '/portfolio', label: 'Portfolio' },
       { href: '/create', label: 'Create' },
       { href: '/migrate', label: 'Migrate' },

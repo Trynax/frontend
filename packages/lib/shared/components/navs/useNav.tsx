@@ -27,6 +27,10 @@ export function useNav() {
       label: 'Swap',
     },
     {
+      href: '/zap',
+      label: 'Zap',
+    },
+    {
       href: '/portfolio',
       label: 'Portfolio',
     },
