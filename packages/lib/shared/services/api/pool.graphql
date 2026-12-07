@@ -108,6 +108,8 @@ query GetPoolEvents(
     id
     poolId
     timestamp
+    blockNumber
+    logIndex
     tx
     type
     valueUSD
