@@ -15,9 +15,14 @@ export const KYBER_AGGREGATOR_API_URL = 'https://aggregator-api.kyberswap.com'
 export const KYBER_NATIVE_ADDRESS = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' as Address
 
 // Official KyberSwap Aggregator router deployments (same deterministic addresses on Ethereum, Base, Monad)
+export const KYBER_META_AGGREGATION_ROUTER_V2 =
+  '0x6131B5fae19EA4f9D964eAc0408E4408b66337b5' as Address
+
+export const KYBER_AGGREGATION_ROUTER_V3 = '0x6868d319c8c9a78f7d39dc3602c5c917315132d7' as Address
+
 export const DEFAULT_KYBER_ALLOWED_ROUTERS: readonly Address[] = [
-  '0x6131B5fae19EA4f9D964eAc0408E4408b66337b5', // MetaAggregationRouterV2
-  '0x6868d319c8c9a78f7d39dc3602c5c917315132d7', // KSAggregationRouterV3
+  KYBER_META_AGGREGATION_ROUTER_V2,
+  KYBER_AGGREGATION_ROUTER_V3,
 ] as const
 
 const KYBER_CHAIN_SLUGS: Partial<Record<AppChain, string>> = {
@@ -38,16 +43,25 @@ export function getAllowedKyberRouters(): Address[] {
   return [...DEFAULT_KYBER_ALLOWED_ROUTERS, ...(PROJECT_CONFIG.kyberswap?.allowedRouters ?? [])]
 }
 
-export type KyberApiErrorCode = 'NO_ROUTE' | 'RATE_LIMITED' | 'UNTRUSTED_ROUTER' | 'API_ERROR'
+export type KyberApiErrorCode =
+  | 'NO_ROUTE'
+  | 'RATE_LIMITED'
+  | 'UNTRUSTED_ROUTER'
+  | 'UNSUPPORTED_CALLDATA_ABI'
+  | 'CALLDATA_MISMATCH'
+  | 'API_ERROR'
 
 export class KyberApiError extends Error {
+  public readonly extra?: Record<string, unknown>
+
   constructor(
     public readonly code: KyberApiErrorCode,
     message: string,
-    options?: { cause?: unknown }
+    options?: { cause?: unknown; extra?: Record<string, unknown> }
   ) {
     super(message, options)
     this.name = 'KyberApiError'
+    this.extra = options?.extra
   }
 }
 
@@ -58,7 +72,14 @@ export function assertAllowedKyberRouter(
   if (!routerAddress) {
     throw new KyberApiError(
       'UNTRUSTED_ROUTER',
-      `KyberSwap did not return a router address on ${chain}`
+      `KyberSwap did not return a router address on ${chain}`,
+      {
+        extra: {
+          kyberErrorCode: 'UNTRUSTED_ROUTER',
+          chain,
+          routerAddress: null,
+        },
+      }
     )
   }
 
@@ -68,7 +89,14 @@ export function assertAllowedKyberRouter(
   if (!isAllowed) {
     throw new KyberApiError(
       'UNTRUSTED_ROUTER',
-      `Unexpected KyberSwap router address ${routerAddress} on ${chain}`
+      `Unexpected KyberSwap router address ${routerAddress} on ${chain}`,
+      {
+        extra: {
+          kyberErrorCode: 'UNTRUSTED_ROUTER',
+          chain,
+          routerAddress,
+        },
+      }
     )
   }
 

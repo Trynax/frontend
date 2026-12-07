@@ -35,6 +35,7 @@ export const queryClient = new QueryClient({
         message: error.message,
         shortMessage: (error as { shortMessage?: string }).shortMessage,
         decodedRevert,
+        extra: (error as { extra?: Record<string, unknown> }).extra,
         stack: error.stack,
       })
     },

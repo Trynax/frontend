@@ -5,6 +5,8 @@ import {
   PoolTokenWithBalance,
   PoolTokenWithUnderlyingBalance,
 } from '@frontier-fi/sdk'
+import type { PriceImpactLevel } from '@repo/lib/modules/price-impact/PriceImpactProvider'
+import { getPriceImpactLevel } from '@repo/lib/modules/price-impact/price-impact.utils'
 import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { Address, erc20Abi, formatUnits, Log, parseEventLogs } from 'viem'
@@ -205,4 +207,39 @@ export function calcZapSwapPriceImpact(
   }
 
   return Math.max(0, 1 - expectedOutUsd / amountInUsd)
+}
+
+/**
+ * Maps a quoted Zap swap price impact fraction into the app's standard price-impact level.
+ * Missing USD prices (`undefined`) map to `'unknown'` so thin-liquidity tokens are never
+ * silently passed without explicit user acceptance.
+ */
+export function getZapPriceImpactLevel(swapPriceImpact: number | undefined): PriceImpactLevel {
+  if (swapPriceImpact === undefined || Number.isNaN(swapPriceImpact)) return 'unknown'
+  return getPriceImpactLevel(swapPriceImpact)
+}
+
+function getPriceImpactAcceptanceTier(level: PriceImpactLevel): number {
+  switch (level) {
+    case 'low':
+    case 'medium':
+      return 0
+    case 'high':
+      return 1
+    case 'max':
+    case 'unknown':
+      return 2
+  }
+}
+
+/**
+ * Returns true when an execute/refreshed Zap quote escalates into a stricter price-impact
+ * acceptance tier than the level already accepted in the form (e.g. low -> high, high -> max/unknown).
+ */
+export function hasZapPriceImpactEscalated(
+  approvedLevel: PriceImpactLevel,
+  liveSwapPriceImpact: number | undefined
+): boolean {
+  const liveLevel = getZapPriceImpactLevel(liveSwapPriceImpact)
+  return getPriceImpactAcceptanceTier(liveLevel) > getPriceImpactAcceptanceTier(approvedLevel)
 }

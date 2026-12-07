@@ -6,6 +6,8 @@ import {
   computeSplit,
   extractProportionalBalances,
   getReceivedAmounts,
+  getZapPriceImpactLevel,
+  hasZapPriceImpactEscalated,
   subtractSlippage,
   toProportionalHumanAmountsIn,
 } from './zap.helpers'
@@ -185,5 +187,40 @@ describe('calcZapSwapPriceImpact', () => {
 
     // Expected out = $495 + $500 = $995 on $1000 in => 0.5% swap price impact & fees
     expect(loss).toBeCloseTo(0.005, 6)
+  })
+
+  it('returns undefined when any token is missing a USD price', () => {
+    expect(
+      calcZapSwapPriceImpact(
+        [
+          { tokenAddress: tokenA, decimals: 18, expectedAmountOutRaw: parseUnits('1', 18) },
+          { tokenAddress: tokenB, decimals: 6, expectedAmountOutRaw: parseUnits('500', 6) },
+        ],
+        1000,
+        addr => (addr === tokenA ? 1000 : 0)
+      )
+    ).toBeUndefined()
+  })
+})
+
+describe('getZapPriceImpactLevel & hasZapPriceImpactEscalated', () => {
+  it('maps undefined to unknown and numeric fractions to standard levels', () => {
+    expect(getZapPriceImpactLevel(undefined)).toBe('unknown')
+    expect(getZapPriceImpactLevel(Number.NaN)).toBe('unknown')
+    expect(getZapPriceImpactLevel(0.005)).toBe('low')
+    expect(getZapPriceImpactLevel(0.025)).toBe('medium')
+    expect(getZapPriceImpactLevel(0.07)).toBe('high')
+    expect(getZapPriceImpactLevel(0.15)).toBe('max')
+  })
+
+  it('flags escalations into stricter acceptance tiers while tolerating same-tier jitter', () => {
+    expect(hasZapPriceImpactEscalated('low', 0.02)).toBe(false)
+    expect(hasZapPriceImpactEscalated('low', 0.06)).toBe(true)
+    expect(hasZapPriceImpactEscalated('medium', undefined)).toBe(true)
+    expect(hasZapPriceImpactEscalated('high', 0.07)).toBe(false)
+    expect(hasZapPriceImpactEscalated('high', 0.12)).toBe(true)
+    expect(hasZapPriceImpactEscalated('high', undefined)).toBe(true)
+    expect(hasZapPriceImpactEscalated('max', undefined)).toBe(false)
+    expect(hasZapPriceImpactEscalated('unknown', 0.25)).toBe(false)
   })
 })

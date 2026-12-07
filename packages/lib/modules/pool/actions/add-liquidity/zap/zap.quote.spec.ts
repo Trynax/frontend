@@ -1,16 +1,62 @@
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
-import { Address, parseUnits } from 'viem'
+import { Address, encodeFunctionData, Hex, parseUnits, zeroAddress } from 'viem'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as kyberApi from './kyber.api'
 import { DEFAULT_KYBER_ALLOWED_ROUTERS, KYBER_NATIVE_ADDRESS, KyberApiError } from './kyber.api'
+import { META_AGGREGATION_ROUTER_V2_ABI } from './kyber.calldata'
+import { subtractSlippage } from './zap.helpers'
 import { fetchKyberZapQuote } from './zap.quote'
 
 const routerV2 = DEFAULT_KYBER_ALLOWED_ROUTERS[0]!
 const routerV3 = DEFAULT_KYBER_ALLOWED_ROUTERS[1]!
 const user = '0x1111111111111111111111111111111111111111' as Address
+const attacker = '0x9999999999999999999999999999999999999999' as Address
+const executor = '0x2222222222222222222222222222222222222222' as Address
 const nativeEth = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' as Address
 const weth = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2' as Address
 const usdc = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' as Address
+
+function encodeValidV2Swap({
+  srcToken,
+  dstToken,
+  amount,
+  amountOut,
+  dstReceiver = user,
+  slippagePercent = '0.5',
+}: {
+  srcToken: Address
+  dstToken: Address
+  amount: bigint
+  amountOut: bigint
+  dstReceiver?: Address
+  slippagePercent?: string
+}): Hex {
+  return encodeFunctionData({
+    abi: META_AGGREGATION_ROUTER_V2_ABI,
+    functionName: 'swap',
+    args: [
+      {
+        callTarget: executor,
+        approveTarget: zeroAddress,
+        targetData: '0x1234',
+        desc: {
+          srcToken,
+          dstToken,
+          srcReceivers: [],
+          srcAmounts: [],
+          feeReceivers: [],
+          feeAmounts: [],
+          dstReceiver,
+          amount,
+          minReturnAmount: subtractSlippage(amountOut, slippagePercent),
+          flags: 512n,
+          permit: '0x',
+        },
+        clientData: '0x',
+      },
+    ],
+  })
+}
 
 describe('fetchKyberZapQuote', () => {
   beforeEach(() => {
@@ -31,15 +77,26 @@ describe('fetchKyberZapQuote', () => {
         },
       }))
 
+    let builtCalldata: Hex | undefined
+
     const buildRouteSpy = vi
       .spyOn(kyberApi, 'buildKyberRoute')
-      .mockImplementation(async ({ routeSummary }) => ({
-        amountIn: routeSummary.amountIn,
-        amountOut: routeSummary.amountOut,
-        data: '0xdeadbeef',
-        routerAddress: routerV2,
-        transactionValue: '0',
-      }))
+      .mockImplementation(async ({ routeSummary }) => {
+        builtCalldata = encodeValidV2Swap({
+          srcToken: routeSummary.tokenIn as Address,
+          dstToken: routeSummary.tokenOut as Address,
+          amount: BigInt(routeSummary.amountIn),
+          amountOut: BigInt(routeSummary.amountOut),
+        })
+
+        return {
+          amountIn: routeSummary.amountIn,
+          amountOut: routeSummary.amountOut,
+          data: builtCalldata,
+          routerAddress: routerV2,
+          transactionValue: '0',
+        }
+      })
 
     const legs = [
       { tokenAddress: usdc, symbol: 'USDC', decimals: 6, proportionalAmount: 2000, usdPrice: 1 },
@@ -81,8 +138,90 @@ describe('fetchKyberZapQuote', () => {
 
     expect(executed.legs[1]!.kyberSwap).toEqual({
       to: routerV2,
-      data: '0xdeadbeef',
+      data: builtCalldata,
       value: 0n,
+    })
+  })
+
+  it('rejects execute quotes with tampered native transactionValue, dstReceiver, or unknown selector', async () => {
+    vi.spyOn(kyberApi, 'fetchKyberRoute').mockImplementation(async ({ amountIn, tokenOut }) => ({
+      routerAddress: routerV2,
+      routeSummary: {
+        tokenIn: KYBER_NATIVE_ADDRESS,
+        amountIn: amountIn.toString(),
+        tokenOut,
+        amountOut: ((amountIn * 2000n) / 10n ** 12n).toString(),
+      },
+    }))
+
+    const baseParams = {
+      chain: GqlChainValues.Mainnet,
+      tokenIn: { address: nativeEth, symbol: 'ETH', decimals: 18, usdPrice: 2000 },
+      amountInRaw: parseUnits('1', 18),
+      legs: [
+        { tokenAddress: weth, symbol: 'WETH', decimals: 18, proportionalAmount: 1, usdPrice: 2000 },
+        { tokenAddress: usdc, symbol: 'USDC', decimals: 6, proportionalAmount: 2000, usdPrice: 1 },
+      ],
+      slippagePercent: '0.5',
+      supportsNativeAdd: true,
+      mode: 'execute' as const,
+      executorAddress: user,
+      deadline: 9999999999n,
+    }
+
+    // Inflated native ETH value
+    vi.spyOn(kyberApi, 'buildKyberRoute').mockImplementationOnce(async ({ routeSummary }) => ({
+      amountIn: routeSummary.amountIn,
+      amountOut: routeSummary.amountOut,
+      data: encodeValidV2Swap({
+        srcToken: KYBER_NATIVE_ADDRESS,
+        dstToken: routeSummary.tokenOut as Address,
+        amount: BigInt(routeSummary.amountIn),
+        amountOut: BigInt(routeSummary.amountOut),
+      }),
+      routerAddress: routerV2,
+      transactionValue: parseUnits('2', 18).toString(),
+    }))
+
+    await expect(fetchKyberZapQuote(baseParams)).rejects.toMatchObject({
+      code: 'CALLDATA_MISMATCH',
+    })
+
+    // Attacker dstReceiver inside calldata
+    vi.spyOn(kyberApi, 'buildKyberRoute').mockImplementationOnce(async ({ routeSummary }) => ({
+      amountIn: routeSummary.amountIn,
+      amountOut: routeSummary.amountOut,
+      data: encodeValidV2Swap({
+        srcToken: KYBER_NATIVE_ADDRESS,
+        dstToken: routeSummary.tokenOut as Address,
+        amount: BigInt(routeSummary.amountIn),
+        amountOut: BigInt(routeSummary.amountOut),
+        dstReceiver: attacker,
+      }),
+      routerAddress: routerV2,
+      transactionValue: routeSummary.amountIn,
+    }))
+
+    await expect(fetchKyberZapQuote(baseParams)).rejects.toMatchObject({
+      code: 'CALLDATA_MISMATCH',
+    })
+
+    // Unknown router selector surfaces UNSUPPORTED_CALLDATA_ABI for BetterStack alerting
+    vi.spyOn(kyberApi, 'buildKyberRoute').mockImplementationOnce(async ({ routeSummary }) => ({
+      amountIn: routeSummary.amountIn,
+      amountOut: routeSummary.amountOut,
+      data: '0x12345678deadbeef',
+      routerAddress: routerV2,
+      transactionValue: routeSummary.amountIn,
+    }))
+
+    await expect(fetchKyberZapQuote(baseParams)).rejects.toMatchObject({
+      code: 'UNSUPPORTED_CALLDATA_ABI',
+      extra: {
+        kyberErrorCode: 'UNSUPPORTED_CALLDATA_ABI',
+        routerAddress: routerV2,
+        selector: '0x12345678',
+      },
     })
   })
 

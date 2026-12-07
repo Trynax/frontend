@@ -15,6 +15,11 @@ import {
 } from '@chakra-ui/react'
 import { usePool } from '@repo/lib/modules/pool/PoolProvider'
 import { useGetPoolRewards } from '@repo/lib/modules/pool/useGetPoolRewards'
+import { PriceImpactAccordion } from '@repo/lib/modules/price-impact/PriceImpactAccordion'
+import {
+  PriceImpactProvider,
+  usePriceImpact,
+} from '@repo/lib/modules/price-impact/PriceImpactProvider'
 import {
   TokenBalancesProvider,
   useTokenBalances,
@@ -34,7 +39,7 @@ import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { isDisabledWithReason } from '@repo/lib/shared/utils/functions/isDisabledWithReason'
 import { bn, fNum, formatFalsyValueAsDash } from '@repo/lib/shared/utils/numbers'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Address, formatUnits } from 'viem'
 import { AddLiquidityPotentialWeeklyYield } from '../form/AddLiquidityPotentialWeeklyYield'
 import { PoolRiskAcknowledgements } from '../form/PoolRiskAcknowledgements'
@@ -52,11 +57,13 @@ export function ZapFormTab() {
 
   return (
     <TokenBalancesProvider extTokens={chainTokens}>
-      <ZapFormTabContent
-        chainTokens={chainTokens}
-        key={sessionKey}
-        onResetSession={() => setSessionKey(k => k + 1)}
-      />
+      <PriceImpactProvider>
+        <ZapFormTabContent
+          chainTokens={chainTokens}
+          key={sessionKey}
+          onResetSession={() => setSessionKey(k => k + 1)}
+        />
+      </PriceImpactProvider>
     </TokenBalancesProvider>
   )
 }
@@ -70,10 +77,21 @@ function ZapFormTabContent({
 }) {
   const { pool, chain } = usePool()
   const { slippage } = useUserSettings()
+  const { isLoadingTokenPrices } = useTokens()
   const { calculatePotentialYield } = useGetPoolRewards(pool)
   const { toCurrency } = useCurrency()
   const { balanceFor, isBalancesLoading } = useTokenBalances()
   const { hasValidationError, resetValidationErrors } = useTokenInputsValidation()
+
+  const {
+    priceImpact,
+    priceImpactLevel,
+    priceImpactColor,
+    acceptPriceImpactRisk,
+    hasToAcceptHighPriceImpact,
+    setPriceImpact,
+    setAcceptPriceImpactRisk,
+  } = usePriceImpact()
 
   const tokenSelectDisclosure = useDisclosure()
   const modalDisclosure = useDisclosure()
@@ -119,6 +137,40 @@ function ZapFormTabContent({
   const isQuoting = hasInput && !quote && (quoteQuery.isFetching || !quoteQuery.isError)
   const totalUsdString = amountInUsd > 0 ? amountInUsd.toString() : '0'
 
+  const nextPriceImpact =
+    !hasInput || quoteQuery.isError || !quote || isLoadingTokenPrices
+      ? undefined
+      : (swapPriceImpact ?? null)
+
+  // Pause form price-impact updates while ZapModal is open so 1-wei execute refreshes do not reset
+  // acceptance; ZapModal independently guards against escalations into a stricter risk tier.
+  useEffect(() => {
+    if (modalDisclosure.isOpen) return
+    setPriceImpact(nextPriceImpact)
+  }, [modalDisclosure.isOpen, nextPriceImpact, setPriceImpact])
+
+  // Always require fresh acceptance when inputs change (even across consecutive 'unknown' tokens)
+  useEffect(() => {
+    setAcceptPriceImpactRisk(false)
+  }, [tokenInAddress, humanAmountIn, slippage, setAcceptPriceImpactRisk])
+
+  const isPriceImpactSyncing = !modalDisclosure.isOpen && !Object.is(priceImpact, nextPriceImpact)
+  const needsToAcceptHighPI = hasToAcceptHighPriceImpact && !acceptPriceImpactRisk
+
+  const priceImpactLabel =
+    !hasInput || !quote || isLoadingTokenPrices
+      ? '-'
+      : priceImpactLevel === 'unknown'
+        ? 'Unknown'
+        : priceImpact !== undefined && priceImpact !== null
+          ? fNum('priceImpact', priceImpact)
+          : '-'
+
+  const priceImpactUsd =
+    amountInUsd > 0 && typeof priceImpact === 'number' ? bn(priceImpact).times(amountInUsd) : null
+
+  const maxSlippageUsd = amountInUsd > 0 ? bn(slippage).div(100).times(amountInUsd) : null
+
   const preDisabledConditions: [boolean, string][] = [
     [!capability.isConnected, 'Connect wallet to zap'],
     [capability.isLoadingCapabilities, 'Checking wallet batching capabilities...'],
@@ -130,10 +182,16 @@ function ZapFormTabContent({
     [!capability.canExecuteAtomicZap, 'Atomic batching is required to execute Zap'],
     [!hasInput, 'Select a token and enter an amount to zap'],
     [hasInputValidationError, 'Fix the errors in token input'],
+    [isLoadingTokenPrices, 'Loading token prices...'],
     [quoteQuery.isLoading || isQuoting, 'Fetching zap quote...'],
     [quoteQuery.isError || !quote, 'Error fetching zap quote'],
     [addSimulationQuery.isLoading, 'Simulating pool deposit...'],
     [addSimulationQuery.isError || !addSimulationQuery.data, 'Error simulating pool deposit'],
+    [isPriceImpactSyncing, 'Calculating price impact...'],
+    [
+      needsToAcceptHighPI,
+      'To continue, accept high or unknown potential losses from this zap above',
+    ],
   ]
 
   const { isDisabled: isPreDisabled } = isDisabledWithReason(...preDisabledConditions)
@@ -268,35 +326,63 @@ function ZapFormTabContent({
               )}
             </HStack>
 
-            {swapPriceImpact !== undefined && (
-              <HStack justify="space-between">
-                <Text color="font.secondary" fontSize="xs">
-                  Swap price impact &amp; fees
-                </Text>
-                <Text
-                  color={swapPriceImpact > 0.02 ? 'font.error' : 'font.secondary'}
-                  fontSize="xs"
-                >
-                  {(swapPriceImpact * 100).toFixed(2)}%
-                </Text>
-              </HStack>
-            )}
-
-            <HStack justify="space-between">
-              <Text color="font.secondary" fontSize="xs">
-                Max slippage
-              </Text>
-              <Text color="font.secondary" fontSize="xs">
-                {fNum('slippage', slippage)}
-              </Text>
-            </HStack>
-
             <Text color="font.secondary" fontSize="xs">
               Routes swaps through KyberSwap and deposits proportionally in one atomic bundle. Any
               small unspent slippage remainder stays in your wallet.
             </Text>
           </VStack>
         </Card>
+      )}
+
+      {!quoteQuery.isError && (
+        <PriceImpactAccordion
+          accordionButtonComponent={
+            <HStack gap="xs">
+              <Text color="font.secondary" fontSize="sm" variant="secondary">
+                Potential losses:
+              </Text>
+              {isQuoting || (hasInput && isLoadingTokenPrices) ? (
+                <Skeleton h="16px" w="40px" />
+              ) : (
+                <Text color={priceImpactColor} fontSize="sm" variant="secondary">
+                  {priceImpactLabel}
+                </Text>
+              )}
+            </HStack>
+          }
+          accordionPanelComponent={
+            <VStack align="stretch" fontSize="sm" spacing="sm" w="full">
+              <HStack justify="space-between">
+                <Text color="grayText" fontSize="sm">
+                  Swap price impact &amp; fees
+                </Text>
+                {priceImpactLevel === 'unknown' ? (
+                  <Text color="font.error" fontSize="sm">
+                    Unknown
+                  </Text>
+                ) : (
+                  <Text color={priceImpactColor} fontSize="sm">
+                    {priceImpactUsd
+                      ? `${toCurrency(priceImpactUsd, { abbreviated: false })} (${priceImpactLabel})`
+                      : priceImpactLabel}
+                  </Text>
+                )}
+              </HStack>
+              <HStack justify="space-between">
+                <Text color="grayText" fontSize="sm">
+                  Max slippage
+                </Text>
+                <Text color="grayText" fontSize="sm">
+                  {maxSlippageUsd
+                    ? `${toCurrency(maxSlippageUsd, { abbreviated: false })} (${fNum('slippage', slippage)})`
+                    : fNum('slippage', slippage)}
+                </Text>
+              </HStack>
+            </VStack>
+          }
+          action="zap"
+          isDisabled={!hasInput || !quote || isQuoting || isLoadingTokenPrices}
+        />
       )}
 
       {hasInput && addSimulationQuery.isError && (

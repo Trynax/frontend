@@ -19,6 +19,8 @@ import {
 import { usePoolRedirect } from '@repo/lib/modules/pool/pool.hooks'
 import { usePool } from '@repo/lib/modules/pool/PoolProvider'
 import { ProtocolVersion } from '@repo/lib/modules/pool/pool.types'
+import { usePriceImpact } from '@repo/lib/modules/price-impact/PriceImpactProvider'
+import { getPriceImpactColor } from '@repo/lib/modules/price-impact/price-impact.utils'
 import { TokenIcon } from '@repo/lib/modules/tokens/TokenIcon'
 import { ApiToken } from '@repo/lib/modules/tokens/token.types'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
@@ -43,6 +45,7 @@ import { ExternalLink } from 'lucide-react'
 import { RefObject, useEffect, useRef, useState } from 'react'
 import { formatUnits } from 'viem'
 import { UseZapResponse, ZAP_QUOTE_REFRESH_MS } from './useZap'
+import { getZapPriceImpactLevel, hasZapPriceImpactEscalated } from './zap.helpers'
 
 type Props = {
   isOpen: boolean
@@ -81,6 +84,7 @@ export function ZapModal({
   const { userAddress } = useUserAccount()
   const { redirectToPoolPage } = usePoolRedirect(pool)
   const { stopTokenPricePolling, startTokenPricePolling } = useTokens()
+  const { priceImpactLevel: approvedPriceImpactLevel } = usePriceImpact()
   const { toCurrency } = useCurrency()
   const initialFocusRef = useRef(null)
 
@@ -131,6 +135,15 @@ export function ZapModal({
     isOpen && (!quote || quote.mode !== 'execute' || !hasExecuteSteps) && !quoteQuery.isError
 
   const isSuccess = isZapComplete && (!addLiquidityTxHash || !receiptProps.isLoading)
+
+  const livePriceImpactLevel = quote ? getZapPriceImpactLevel(swapPriceImpact) : 'low'
+  const livePriceImpactColor = getPriceImpactColor(livePriceImpactLevel)
+
+  const isPriceImpactEscalated =
+    !isSuccess &&
+    !zap.isQuoteLocked &&
+    !!quote &&
+    hasZapPriceImpactEscalated(approvedPriceImpactLevel, swapPriceImpact)
 
   const refreshBadge = isAutoRefreshActive ? (
     <Link
@@ -197,6 +210,13 @@ export function ZapModal({
             {quoteQuery.isError && (
               <BalAlert
                 content={quoteQuery.error?.message || 'Failed to build zap transaction'}
+                status="error"
+              />
+            )}
+
+            {isPriceImpactEscalated && (
+              <BalAlert
+                content="Potential zap loss increased while preparing this transaction. Close this modal to review and accept the updated loss before continuing."
                 status="error"
               />
             )}
@@ -292,19 +312,16 @@ export function ZapModal({
                     )}
                   </HStack>
 
-                  {swapPriceImpact !== undefined && (
-                    <HStack justify="space-between">
-                      <Text color="font.secondary" fontSize="xs">
-                        Swap price impact &amp; fees
-                      </Text>
-                      <Text
-                        color={swapPriceImpact > 0.02 ? 'font.error' : 'font.secondary'}
-                        fontSize="xs"
-                      >
-                        {(swapPriceImpact * 100).toFixed(2)}%
-                      </Text>
-                    </HStack>
-                  )}
+                  <HStack justify="space-between">
+                    <Text color="font.secondary" fontSize="xs">
+                      Swap price impact &amp; fees
+                    </Text>
+                    <Text color={livePriceImpactColor} fontSize="xs">
+                      {swapPriceImpact === undefined
+                        ? 'Unknown'
+                        : fNum('priceImpact', swapPriceImpact)}
+                    </Text>
+                  </HStack>
 
                   <Text color="font.secondary" fontSize="xs">
                     Any small unspent remainder from rounding or slippage stays in your wallet.
@@ -337,7 +354,7 @@ export function ZapModal({
           </AnimateHeightChange>
         </ModalBody>
 
-        {isPreparingExecuteCalldata ? (
+        {isPreparingExecuteCalldata || isPriceImpactEscalated ? (
           <Box pb="md" px="md" w="full">
             <DisabledTransactionButton />
           </Box>

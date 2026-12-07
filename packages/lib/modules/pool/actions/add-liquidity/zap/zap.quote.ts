@@ -10,6 +10,7 @@ import {
   KyberApiError,
   KyberRoute,
 } from './kyber.api'
+import { verifyKyberBuiltRoute } from './kyber.calldata'
 import { computeSplit, slippageToBps, subtractSlippage } from './zap.helpers'
 import { ZapLeg, ZapLegInput, ZapQuote, ZapQuoteMode, ZapTokenIn } from './zap.types'
 
@@ -203,16 +204,24 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
         signal,
       })
 
-      if (swapRouter && !isSameAddress(built.routerAddress, swapRouter)) {
-        throw new Error('KyberSwap build router address did not match quoted router address.')
-      }
+      const verified = verifyKyberBuiltRoute({
+        chain,
+        built,
+        expectedRouter: swapRouter,
+        expectedTokenIn: kyberTokenIn,
+        expectedTokenOut: leg.tokenAddress,
+        expectedAmountIn: split[i]!,
+        expectedTransactionValue: isNativeIn ? split[i]! : 0n,
+        expectedRecipient: executorAddress,
+        slippagePercent,
+      })
 
-      expectedAmountOutRaw = BigInt(built.amountOut)
+      expectedAmountOutRaw = verified.amountOut
 
       kyberSwap = {
         to: built.routerAddress,
         data: built.data,
-        value: BigInt(built.transactionValue || '0'),
+        value: verified.transactionValue,
       }
     }
 
@@ -229,14 +238,42 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
     })
   }
 
+  const swapAmountInRaw = zapLegs
+    .filter(leg => !leg.isDirect)
+    .reduce((acc, leg) => acc + leg.amountInRaw, 0n)
+
+  if (shouldBuildCalldata) {
+    const totalSwapNativeValue = zapLegs.reduce(
+      (acc, leg) => acc + (leg.kyberSwap?.value ?? 0n),
+      0n
+    )
+
+    const expectedTotalSwapNativeValue = isNativeIn ? swapAmountInRaw : 0n
+
+    if (totalSwapNativeValue !== expectedTotalSwapNativeValue) {
+      throw new KyberApiError(
+        'CALLDATA_MISMATCH',
+        `KyberSwap calldata verification failed (total native value mismatch) for router ${swapRouter ?? 'unknown'} on ${chain}`,
+        {
+          extra: {
+            kyberErrorCode: 'CALLDATA_MISMATCH',
+            chain,
+            routerAddress: swapRouter ?? null,
+            reason: 'total native value mismatch',
+            expectedTotalSwapNativeValue: expectedTotalSwapNativeValue.toString(),
+            totalSwapNativeValue: totalSwapNativeValue.toString(),
+          },
+        }
+      )
+    }
+  }
+
   return {
     mode: shouldBuildCalldata ? 'execute' : 'preview',
     tokenInAddress: tokenIn.address,
     legs: zapLegs,
     amountInRaw,
-    swapAmountInRaw: zapLegs
-      .filter(leg => !leg.isDirect)
-      .reduce((acc, leg) => acc + leg.amountInRaw, 0n),
+    swapAmountInRaw,
     swapRouter,
     isNativeIn,
     usesNativeDirectDeposit,

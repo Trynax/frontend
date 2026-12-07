@@ -100,6 +100,26 @@ describe('error-logger', () => {
       expect(getErrorFingerprint('Execution reverted for an unknown reason.')).toBe(
         'ExecutionRevertedUnknownReason'
       )
+
+      expect(getErrorFingerprint('Unexpected KyberSwap router address 0x1234 on MAINNET')).toBe(
+        'KyberUntrustedRouter'
+      )
+
+      expect(getErrorFingerprint('KyberSwap did not return a router address on BASE')).toBe(
+        'KyberUntrustedRouter'
+      )
+
+      expect(
+        getErrorFingerprint(
+          'Unsupported KyberSwap router ABI for 0x6131... (selector 0xdeadbeef) on MAINNET'
+        )
+      ).toBe('KyberUnsupportedCalldataAbi')
+
+      expect(
+        getErrorFingerprint(
+          'KyberSwap calldata verification failed (dstReceiver mismatch) for router 0x6131... on BASE'
+        )
+      ).toBe('KyberCalldataMismatch')
     })
 
     it('returns undefined for unrecognized messages', () => {
@@ -209,6 +229,42 @@ describe('error-logger', () => {
       vi.advanceTimersByTime(30_001)
       reportClientError(payload)
       expect(fetchSpy).toHaveBeenCalledTimes(2)
+    })
+
+    it('reports KyberSwap unsupported router ABI errors as fatal with structured selector metadata', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null))
+
+      reportClientError({
+        category: 'react-query',
+        errorName: 'KyberApiError',
+        message:
+          'Unsupported KyberSwap router ABI for 0x6131B5fae19EA4f9D964eAc0408E4408b66337b5 (selector 0xdeadbeef) on MAINNET',
+        url: 'https://app.frontier.fi/pools/ethereum/v3/0x123/add-liquidity',
+        extra: {
+          kyberErrorCode: 'UNSUPPORTED_CALLDATA_ABI',
+          chain: 'MAINNET',
+          routerAddress: '0x6131B5fae19EA4f9D964eAc0408E4408b66337b5',
+          selector: '0xdeadbeef',
+        },
+      })
+
+      expect(fetchSpy).toHaveBeenCalledOnce()
+      const body = JSON.parse(fetchSpy.mock.calls[0]?.[1]?.body as string)
+
+      expect(body).toMatchObject({
+        category: 'react-query',
+        severity: 'fatal',
+        flow: 'add-liquidity',
+        fingerprint: 'KyberUnsupportedCalldataAbi',
+        errorName: 'KyberApiError',
+        extra: {
+          kyberErrorCode: 'UNSUPPORTED_CALLDATA_ABI',
+          chain: 'MAINNET',
+          routerAddress: '0x6131B5fae19EA4f9D964eAc0408E4408b66337b5',
+          selector: '0xdeadbeef',
+        },
+      })
     })
   })
 

@@ -33,7 +33,7 @@ interface PriceImpactAccordionProps {
   // Unknown price impact due to limitations in ABA priceImpact calculation
   cannotCalculatePriceImpact?: boolean
   avoidPriceImpactAlert?: boolean
-  action: 'swap' | 'add' | 'remove'
+  action: 'swap' | 'add' | 'remove' | 'zap'
   cowLink?: string
 }
 
@@ -59,7 +59,7 @@ export function PriceImpactAccordion({
 
   const isUnknownPriceImpact = cannotCalculatePriceImpact || priceImpactLevel === 'unknown'
 
-  function getPriceImpactTitle(action: 'swap' | 'add' | 'remove'): string {
+  function getPriceImpactTitle(action: 'swap' | 'add' | 'remove' | 'zap'): string {
     const label = action.charAt(0).toUpperCase() + action.slice(1)
     const level = priceImpact != null ? getPriceImpactLevel(Number(priceImpact)) : priceImpactLevel
     const extremely = level === 'max' ? 'extremely ' : ''
@@ -205,7 +205,7 @@ function PriceImpactMessage({
   action,
   cowLink,
 }: {
-  action: 'swap' | 'add' | 'remove'
+  action: 'swap' | 'add' | 'remove' | 'zap'
   cowLink: string | undefined
 }) {
   switch (action) {
@@ -269,6 +269,20 @@ function PriceImpactMessage({
           <Text color="#000" fontSize="sm">
             To avoid price impact, switch to ‘Proportional’ mode (if available). Or in ‘Single
             token’ mode, remove a smaller amount.
+          </Text>
+        </>
+      )
+    case 'zap':
+      return (
+        <>
+          <Text color="#000" fontSize="sm" pb="xs">
+            The value of output tokens is a lot less than the input token after swap price impact
+            and fees. This is likely because your zap size is large relative to the market liquidity
+            for one or more pool tokens.
+          </Text>
+          <Text color="#000" fontSize="sm">
+            To reduce price impact, lower your zap size, choose a different input token, or add pool
+            tokens directly.
           </Text>
         </>
       )
