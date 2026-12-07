@@ -1,14 +1,16 @@
 import { ChakraProvider, extendTheme } from '@chakra-ui/react'
-import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
+import { type AppChain, GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ReactNode } from 'react'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   PoolActivityAggregator,
   PoolActivityEl,
   PoolActivityMetaData,
 } from '../PoolActivity/poolActivity.types'
 import { PoolActivityTableRow } from './PoolActivityTableRow'
+
+let mockChain: AppChain = GqlChainValues.Base
 
 vi.mock('@repo/lib/shared/hooks/useCurrency', () => ({
   useCurrency: () => ({
@@ -18,7 +20,7 @@ vi.mock('@repo/lib/shared/hooks/useCurrency', () => ({
 
 vi.mock('../../PoolProvider', () => ({
   usePool: () => ({
-    chain: GqlChainValues.Base,
+    chain: mockChain,
   }),
 }))
 
@@ -85,13 +87,23 @@ const COWSWAP: PoolActivityAggregator = {
   url: 'https://swap.cow.fi',
 }
 
+const RELAY: PoolActivityAggregator = {
+  id: 'aggregator_relay',
+  name: 'Relay',
+  logoUrl:
+    'https://raw.githubusercontent.com/frontier-fi/metadata/main/aggregators/images/relay.png',
+  url: 'https://relay.link',
+}
+
+const DEFAULT_TX_HASH = '0xa15b4b4af6e56f337f01d125d1e93e2fc210e1da520fa5a10984ff42ce14cbc8'
+
 function makeActivityEvent(overrides: Partial<PoolActivityMetaData> = {}): PoolActivityEl {
   return [
     1700000000,
     '42',
     {
       id: '0xswap1',
-      tx: '0x1234',
+      tx: DEFAULT_TX_HASH,
       userAddress: '0xuser1',
       usdValue: '42',
       action: 'swap',
@@ -130,6 +142,10 @@ describe('PoolActivityTableRow', () => {
     })
   })
 
+  beforeEach(() => {
+    mockChain = GqlChainValues.Base
+  })
+
   afterAll(() => {
     Element.prototype.animate = originalAnimate
   })
@@ -156,27 +172,160 @@ describe('PoolActivityTableRow', () => {
     expect(imgs[0]).toHaveAttribute('src', KYBERSWAP.logoUrl)
   })
 
-  test('renders an overlapping icon stack with combined route label for multi-hop meta-aggregator swaps', async () => {
+  test('renders an external CoW Explorer link for direct CoW Swap swaps across supported chains', async () => {
     const { rerender } = render(
       <ChakraProvider theme={testTheme}>
         <PoolActivityTableRow
           event={makeActivityEvent({
             action: 'swap',
-            aggregators: [LIFI, ONEINCH],
+            aggregators: [COWSWAP],
           })}
           keyValue={0}
         />
       </ChakraProvider>
     )
 
-    const twoHopButton = screen.getByRole('button', { name: 'Swapped via LI.FI → 1inch' })
+    const baseLink = screen.getByRole('link', {
+      name: 'Swapped via CoW Swap · View on CoW Explorer',
+    })
+
+    const userCellStack = screen.getByText('0xuser1').closest('.chakra-stack')
+
+    expect(userCellStack).toContainElement(baseLink)
+    expect(baseLink).toHaveAttribute('href', `https://explorer.cow.fi/base/tx/${DEFAULT_TX_HASH}`)
+    expect(baseLink).toHaveAttribute('target', '_blank')
+    expect(baseLink).toHaveAttribute('rel', 'noopener')
+    expect(baseLink.querySelectorAll('img')).toHaveLength(1)
+    expect(baseLink.querySelector('img')).toHaveAttribute('src', COWSWAP.logoUrl)
+
+    fireEvent.focus(baseLink)
+
+    expect(
+      await screen.findByText('Swapped via CoW Swap · View on CoW Explorer')
+    ).toBeInTheDocument()
+
+    mockChain = GqlChainValues.Mainnet
+
+    rerender(
+      <ChakraProvider theme={testTheme}>
+        <PoolActivityTableRow
+          event={makeActivityEvent({
+            action: 'swap',
+            aggregators: [COWSWAP],
+          })}
+          keyValue={1}
+        />
+      </ChakraProvider>
+    )
+
+    const mainnetLink = screen.getByRole('link', {
+      name: 'Swapped via CoW Swap · View on CoW Explorer',
+    })
+
+    expect(mainnetLink).toHaveAttribute('href', `https://explorer.cow.fi/tx/${DEFAULT_TX_HASH}`)
+  })
+
+  test('falls back to a non-link button when CoW Swap occurs on an unsupported chain or invalid tx hash', () => {
+    mockChain = GqlChainValues.Monad
+
+    const { rerender } = render(
+      <ChakraProvider theme={testTheme}>
+        <PoolActivityTableRow
+          event={makeActivityEvent({
+            action: 'swap',
+            aggregators: [COWSWAP],
+          })}
+          keyValue={0}
+        />
+      </ChakraProvider>
+    )
+
+    expect(screen.getByRole('button', { name: 'Swapped via CoW Swap' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /CoW Explorer/i })).not.toBeInTheDocument()
+
+    mockChain = GqlChainValues.Mainnet
+
+    rerender(
+      <ChakraProvider theme={testTheme}>
+        <PoolActivityTableRow
+          event={makeActivityEvent({
+            action: 'swap',
+            tx: '0x1234',
+            aggregators: [COWSWAP],
+          })}
+          keyValue={1}
+        />
+      </ChakraProvider>
+    )
+
+    expect(screen.getByRole('button', { name: 'Swapped via CoW Swap' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /CoW Explorer/i })).not.toBeInTheDocument()
+  })
+
+  test('renders an overlapping icon stack with combined route label for multi-hop meta-aggregator swaps', async () => {
+    const { rerender } = render(
+      <ChakraProvider theme={testTheme}>
+        <PoolActivityTableRow
+          event={makeActivityEvent({
+            action: 'swap',
+            aggregators: [KYBERSWAP, ONEINCH],
+          })}
+          keyValue={0}
+        />
+      </ChakraProvider>
+    )
+
+    const twoHopButton = screen.getByRole('button', { name: 'Swapped via KyberSwap → 1inch' })
     const twoHopImgs = twoHopButton.querySelectorAll('img')
     expect(twoHopImgs).toHaveLength(2)
-    expect(twoHopImgs[0]).toHaveAttribute('src', LIFI.logoUrl)
+    expect(twoHopImgs[0]).toHaveAttribute('src', KYBERSWAP.logoUrl)
     expect(twoHopImgs[1]).toHaveAttribute('src', ONEINCH.logoUrl)
 
     fireEvent.focus(twoHopButton)
-    expect(await screen.findByText('Swapped via LI.FI → 1inch')).toBeInTheDocument()
+    expect(await screen.findByText('Swapped via KyberSwap → 1inch')).toBeInTheDocument()
+
+    rerender(
+      <ChakraProvider theme={testTheme}>
+        <PoolActivityTableRow
+          event={makeActivityEvent({
+            action: 'swap',
+            aggregators: [LIFI, ONEINCH],
+          })}
+          keyValue={1}
+        />
+      </ChakraProvider>
+    )
+
+    const lifiLink = screen.getByRole('link', {
+      name: 'Swapped via LI.FI → 1inch · View on LI.FI Scan',
+    })
+
+    expect(lifiLink).toHaveAttribute('href', `https://scan.li.fi/tx/${DEFAULT_TX_HASH}`)
+    expect(lifiLink).toHaveAttribute('target', '_blank')
+
+    const lifiImgs = lifiLink.querySelectorAll('img')
+    expect(lifiImgs).toHaveLength(2)
+    expect(lifiImgs[0]).toHaveAttribute('src', LIFI.logoUrl)
+    expect(lifiImgs[1]).toHaveAttribute('src', ONEINCH.logoUrl)
+
+    rerender(
+      <ChakraProvider theme={testTheme}>
+        <PoolActivityTableRow
+          event={makeActivityEvent({
+            action: 'swap',
+            aggregators: [RELAY, KYBERSWAP],
+          })}
+          keyValue={2}
+        />
+      </ChakraProvider>
+    )
+
+    const relayLink = screen.getByRole('link', {
+      name: 'Swapped via Relay → KyberSwap · View on Relay',
+    })
+
+    expect(relayLink).toHaveAttribute('href', `https://relay.link/transaction/${DEFAULT_TX_HASH}`)
+    expect(relayLink).toHaveAttribute('target', '_blank')
 
     rerender(
       <ChakraProvider theme={testTheme}>
@@ -185,16 +334,23 @@ describe('PoolActivityTableRow', () => {
             action: 'swap',
             aggregators: [COWSWAP, LIFI, ONEINCH],
           })}
-          keyValue={1}
+          keyValue={3}
         />
       </ChakraProvider>
     )
 
-    const threeHopButton = screen.getByRole('button', {
-      name: 'Swapped via CoW Swap → LI.FI → 1inch',
+    const threeHopLink = screen.getByRole('link', {
+      name: 'Swapped via CoW Swap → LI.FI → 1inch · View on CoW Explorer',
     })
 
-    const threeHopImgs = threeHopButton.querySelectorAll('img')
+    expect(threeHopLink).toHaveAttribute(
+      'href',
+      `https://explorer.cow.fi/base/tx/${DEFAULT_TX_HASH}`
+    )
+
+    expect(threeHopLink).toHaveAttribute('target', '_blank')
+
+    const threeHopImgs = threeHopLink.querySelectorAll('img')
     expect(threeHopImgs).toHaveLength(3)
     expect(threeHopImgs[0]).toHaveAttribute('src', COWSWAP.logoUrl)
     expect(threeHopImgs[1]).toHaveAttribute('src', LIFI.logoUrl)
@@ -310,5 +466,25 @@ describe('PoolActivityTableRow', () => {
     const imgs = button.querySelectorAll('img')
     expect(imgs).toHaveLength(1)
     expect(imgs[0]).toHaveAttribute('src', ONEINCH.logoUrl)
+
+    const badCowSwap: PoolActivityAggregator = {
+      ...COWSWAP,
+      logoUrl: 'javascript:alert(1)',
+    }
+
+    rerender(
+      <ChakraProvider theme={testTheme}>
+        <PoolActivityTableRow
+          event={makeActivityEvent({
+            action: 'swap',
+            aggregators: [badCowSwap, ONEINCH],
+          })}
+          keyValue={2}
+        />
+      </ChakraProvider>
+    )
+
+    expect(screen.getByRole('button', { name: 'Swapped via 1inch' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /CoW Explorer/i })).not.toBeInTheDocument()
   })
 })
