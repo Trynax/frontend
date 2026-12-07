@@ -289,4 +289,36 @@ describe('TransactionStepButton', () => {
     fireEvent.click(button)
     expect(executeAsync).not.toHaveBeenCalled()
   })
+
+  it('renders custom error and recovery action button when simulation errors', () => {
+    const onRefresh = vi.fn()
+
+    renderWithChakra(
+      <TransactionStepButton
+        recoveryAction={{ label: 'Refresh quote', onClick: onRefresh }}
+        renderError={() => <div>Custom stale quote notice</div>}
+        step={{
+          labels: DEFAULT_LABELS,
+          ...makeManagedResult({
+            simulation: {
+              status: 'error',
+              isLoading: false,
+              isPending: false,
+              isError: true,
+              isStale: false,
+              data: undefined,
+              error: new Error('TRANSFER_FROM_FAILED'),
+            } as unknown as ManagedResult['simulation'],
+          }),
+        }}
+      />
+    )
+
+    expect(screen.getByText('Custom stale quote notice')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Refresh quote' })
+    expect(button).not.toBeDisabled()
+
+    fireEvent.click(button)
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
 })

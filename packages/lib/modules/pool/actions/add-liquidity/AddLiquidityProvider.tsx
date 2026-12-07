@@ -1,5 +1,6 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
 import { useMandatoryContext } from '@repo/lib/shared/utils/contexts'
 import { HumanAmount, isSameAddress } from '@frontier-fi/sdk'
@@ -44,6 +45,7 @@ import { isUnbalancedAddErrorMessage } from '@repo/lib/shared/utils/error-filter
 import { ApiToken } from '@repo/lib/modules/tokens/token.types'
 import { useIsMinimumDepositMet } from './useIsMinimumDepositMet'
 import { useWrapUnderlying } from '../useWrapUnderlying'
+import { poolStateWithBalancesQueryKey } from './queries/usePoolStateWithBalancesQuery'
 
 type AddLiquidityHandlerSelector = (
   pool: Pool,
@@ -75,6 +77,7 @@ export function useAddLiquidityLogic(
   enablePoolRedirect = true
 ) {
   const { pool, refetch: refetchPool } = usePool()
+  const queryClient = useQueryClient()
   const { wrapUnderlying, setWrapUnderlyingByIndex } = useWrapUnderlying(pool)
 
   // Actionable tokens selected in the add form
@@ -192,6 +195,8 @@ export function useAddLiquidityLogic(
     humanAmountsIn,
     simulationQuery,
     slippage,
+    wantsProportional,
+    refetchQuote,
   })
 
   const transactionSteps = useTransactionSteps(steps, isLoadingSteps)
@@ -208,9 +213,12 @@ export function useAddLiquidityLogic(
       /*
       This is the only edge-case where the SDK needs pool onchain data from the frontend
       (calculateProportionalAmounts uses pool.dynamicData.totalShares in its parameters)
-      so we must refetch pool data
+      so we must refetch pool data and cached on-chain pool balances.
       */
-      await refetchPool()
+      await Promise.all([
+        refetchPool(),
+        queryClient.refetchQueries({ queryKey: poolStateWithBalancesQueryKey(pool.id) }),
+      ])
     }
 
     await Promise.all([simulationQuery.refetch(), priceImpactQuery.refetch()])
