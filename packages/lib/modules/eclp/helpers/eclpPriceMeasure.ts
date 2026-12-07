@@ -1,7 +1,7 @@
 import { fNum } from '@repo/lib/shared/utils/numbers'
 
 /**
- * Helpers for the eCLP chart "Measure price" overlay: given an anchor price (current pool
+ * Helpers for the eCLP chart "Show depth" overlay: given an anchor price (current pool
  * spot price) and a target hovered price, compute the signed move from the anchor to the target.
  */
 

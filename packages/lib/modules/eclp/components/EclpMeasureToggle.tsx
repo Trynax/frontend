@@ -24,7 +24,7 @@ export function EclpMeasureToggle() {
       whiteSpace="nowrap"
     >
       <Text color="font.secondary" fontSize="xs">
-        Show price impact
+        Show depth
       </Text>
     </Checkbox>
   )
