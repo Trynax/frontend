@@ -3,10 +3,12 @@ import { parseUnits } from 'viem'
 import { GqlChainValues, GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import type { Pool } from '../../pool/pool.types'
 import { ONE_E18 } from '../helpers/eclpRateScaling'
+import { calculateSpotPrice, destructureRequiredPoolParams } from '../helpers/calculateSpotPrice'
 import { useGetECLPLiquidityProfile } from './useGetECLPLiquidityProfile'
 
 const mockUsePool = vi.fn()
 const mockUseGetTokenRates = vi.fn()
+const mockPriceFor = vi.fn<(address: string, chain: string) => number>(() => 0)
 
 vi.mock('../../pool/PoolProvider', () => ({
   usePool: () => mockUsePool(),
@@ -14,6 +16,10 @@ vi.mock('../../pool/PoolProvider', () => ({
 
 vi.mock('./useGetTokenRates', () => ({
   useGetTokenRates: (pool: Pool) => mockUseGetTokenRates(pool),
+}))
+
+vi.mock('../../tokens/TokensProvider', () => ({
+  useTokens: () => ({ priceFor: (address: string, chain: string) => mockPriceFor(address, chain) }),
 }))
 
 function createBaseGyroEPool({ useUnderlying }: { useUnderlying: boolean }): Pool {
@@ -208,7 +214,10 @@ function createNonBoostedLstPool(): Pool {
 
 describe('useGetECLPLiquidityProfile', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    // Reset implementations / return values too, so a test that fails mid-way can't leak its
+    // priceFor, pool or rate mocks into the next test.
+    vi.resetAllMocks()
+    mockPriceFor.mockImplementation(() => 0)
   })
 
   it('displays market wstETH/rETH prices by default and switches to normalized bounds on toggle', () => {
@@ -265,6 +274,120 @@ describe('useGetECLPLiquidityProfile', () => {
     expect(result.current.xMin).toBeCloseTo(1 / 1.079669, 5)
     expect(result.current.xMax).toBeCloseTo(1 / 1.056821, 5)
     expect(Number(result.current.poolSpotPrice)).toBeCloseTo(1 / 1.065331, 5)
+  })
+
+  it('calcSwapFromSpot computes exact swaps to a target price with invariant notionalUsd and zero-rate guard', () => {
+    mockPriceFor.mockImplementation((address: string) => {
+      // Underlying wstETH priced; wrapped token returns 0 to verify underlying fallback priority
+      if (address.toLowerCase() === '0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0') return 3800
+      if (address.toLowerCase() === '0xae78736cd615f374d3085123a210448e74fc6393') return 3560
+      return 0
+    })
+
+    const pool = createMainnetWstEthREthPool()
+    const liveRates: readonly [bigint, bigint] = [1_255081969318627477n, 1_176331165938233836n]
+    const unwrapRates: readonly [bigint, bigint] = [1_004027778713733055n, ONE_E18]
+
+    mockUsePool.mockReturnValue({ pool })
+    mockUseGetTokenRates.mockReturnValue({ data: liveRates, unwrapRates, isLoading: false })
+
+    const { result } = renderHook(() => useGetECLPLiquidityProfile())
+
+    // Move spot UP above current display price (need to sell rETH to buy wstETH out of pool)
+    const upTargetDisplay = Number(result.current.poolSpotPrice) * 1.005
+    const swapUp = result.current.calcSwapFromSpot!(upTargetDisplay)!
+    expect(swapUp.sellSymbol).toBe('rETH')
+    expect(swapUp.buySymbol).toBe('wstETH')
+    expect(swapUp.sellAmount).toBeGreaterThan(0)
+    expect(swapUp.buyAmount).toBeGreaterThan(0)
+    expect(swapUp.notionalUsd).toBeCloseTo(swapUp.sellAmount * 3560, 6)
+
+    // Move spot DOWN toward 1.001 normalized: sell wstETH to buy rETH
+    const mult =
+      Number(liveRates[0]) /
+      Number(unwrapRates[0]) /
+      (Number(liveRates[1]) / Number(unwrapRates[1]))
+
+    const targetDownDisplay = 1.001 * mult
+    const swapDown = result.current.calcSwapFromSpot!(targetDownDisplay)!
+
+    expect(swapDown.sellSymbol).toBe('wstETH')
+    expect(swapDown.buySymbol).toBe('rETH')
+    expect(swapDown.sellAmount).toBeGreaterThan(0)
+    expect(swapDown.buyAmount).toBeGreaterThan(0)
+    expect(swapDown.notionalUsd).toBeCloseTo(swapDown.sellAmount * 3800, 6)
+
+    // Displayed amounts include 1 / (1 - swapFee) gross-up; feed net curve amount to verify spot.
+    const unwrap = unwrapRates.map(r => Number(r) / 1e18)
+    const [token0, token1] = pool.poolTokens
+
+    const nextPool = {
+      ...pool,
+      poolTokens: [
+        {
+          ...token0,
+          balance: String(
+            Number(token0!.balance) + (swapDown.sellAmount * (1 - 0.0001)) / unwrap[0]!
+          ),
+        },
+        { ...token1, balance: String(Number(token1!.balance) - swapDown.buyAmount / unwrap[1]!) },
+      ],
+    } as unknown as Pool
+
+    const params = destructureRequiredPoolParams(nextPool, liveRates)!
+    const nextSpot = Number(calculateSpotPrice(GqlPoolTypeValues.GyroE, params)) / 1e18
+
+    expect(nextSpot).toBeCloseTo(1.001, 6)
+
+    // Same swap amounts & notional USD regardless of Market/Normalized mode or pair reversal.
+    act(() => {
+      result.current.toggleIsReversed()
+      result.current.setIsNormalized(true)
+    })
+
+    const reversedNormalized = result.current.calcSwapFromSpot!(1 / 1.001)!
+    expect(reversedNormalized.sellSymbol).toBe('wstETH')
+    expect(reversedNormalized.sellAmount).toBeCloseTo(swapDown.sellAmount, 8)
+    expect(reversedNormalized.buyAmount).toBeCloseTo(swapDown.buyAmount, 8)
+    expect(reversedNormalized.notionalUsd).toBeCloseTo(swapDown.notionalUsd!, 8)
+
+    // Gross-up scales sellAmount linearly with 1 / (1 - swapFee) while keeping buyAmount fixed.
+    const netSell = swapDown.sellAmount * (1 - 0.0001)
+
+    for (const feeStr of ['0.00005', '0.003']) {
+      const feePool = { ...pool, dynamicData: { ...pool.dynamicData, swapFee: feeStr } } as Pool
+      mockUsePool.mockReturnValue({ pool: feePool })
+      const { result: feeResult } = renderHook(() => useGetECLPLiquidityProfile())
+      const feeSwap = feeResult.current.calcSwapFromSpot!(targetDownDisplay)!
+
+      expect(feeSwap.sellAmount).toBeCloseTo(netSell / (1 - Number(feeStr)), 10)
+      expect(feeSwap.buyAmount).toBeCloseTo(swapDown.buyAmount, 10)
+    }
+
+    mockUsePool.mockReturnValue({ pool })
+
+    // Falls back to wrapped token price / unwrapRate when underlying price is 0.
+    mockPriceFor.mockImplementation((address: string) => {
+      if (address.toLowerCase() === '0x775f661b0bd1739349b9a2a3ef60be277c5d2d29') {
+        return 3800 * (Number(unwrapRates[0]) / 1e18)
+      }
+
+      return 0
+    })
+
+    const { result: fallbackResult } = renderHook(() => useGetECLPLiquidityProfile())
+    const fallbackSwap = fallbackResult.current.calcSwapFromSpot!(targetDownDisplay)!
+    expect(fallbackSwap.notionalUsd).toBeCloseTo(swapDown.notionalUsd!, 6)
+
+    // Zero-rate safety guard
+    mockUseGetTokenRates.mockReturnValue({
+      data: [0n, ONE_E18] as const,
+      unwrapRates,
+      isLoading: false,
+    })
+
+    const { result: zeroRateResult } = renderHook(() => useGetECLPLiquidityProfile())
+    expect(zeroRateResult.current.calcSwapFromSpot).toBeUndefined()
   })
 
   it('pins underlying bounds and omits toggle when plain ERC-4626 unwrap matches live tokenRates', () => {
