@@ -83,7 +83,7 @@ export function calculateSpotPrice(poolType: GqlPoolType | string, params: GyroE
   return 0n
 }
 
-function calculateGyroESpotPrice(params: GyroEParams): bigint {
+function getScaledBalances(params: GyroEParams): [bigint, bigint] {
   const normalizedBalances = normalizeBalances(
     [params.balanceIn, params.balanceOut],
     [params.decimalsIn, params.decimalsOut]
@@ -91,16 +91,26 @@ function calculateGyroESpotPrice(params: GyroEParams): bigint {
 
   const [rate0, rate1] = params.tokenRates ?? []
 
-  const scaledBalances: [bigint, bigint] =
-    rate0 && rate1
-      ? [
-          MathSol.mulDownFixed(normalizedBalances[0], rate0),
-          MathSol.mulDownFixed(normalizedBalances[1], rate1),
-        ]
-      : normalizedBalances
+  return rate0 && rate1
+    ? [
+        MathSol.mulDownFixed(normalizedBalances[0], rate0),
+        MathSol.mulDownFixed(normalizedBalances[1], rate1),
+      ]
+    : normalizedBalances
+}
+
+/**
+ * Computes the pool's 18-decimal normalized (Vault-scaled) spot price and invariant `r`
+ * in a single pass so callers don't compute the invariant twice.
+ */
+export function calculateGyroESpotPriceAndInvariant(params: GyroEParams): {
+  spotPrice: bigint
+  invariant: bigint
+} {
+  const scaledBalances = getScaledBalances(params)
 
   if (scaledBalances[0] === 0n && scaledBalances[1] === 0n) {
-    return 0n
+    return { spotPrice: 0n, invariant: 0n }
   }
 
   const [invariant] = GyroECLPMath.calculateInvariantWithError(
@@ -109,12 +119,16 @@ function calculateGyroESpotPrice(params: GyroEParams): bigint {
     params.derivedGyroEParams
   )
 
-  // Returns the 18-decimal normalized (Vault-scaled) spot price in [alpha, beta];
-  // callers apply the display multiplier once.
-  return GyroECLPMath.calcSpotPrice0in1(
+  const spotPrice = GyroECLPMath.calcSpotPrice0in1(
     scaledBalances,
     params.gyroEParams,
     params.derivedGyroEParams,
     invariant
   )
+
+  return { spotPrice, invariant }
+}
+
+function calculateGyroESpotPrice(params: GyroEParams): bigint {
+  return calculateGyroESpotPriceAndInvariant(params).spotPrice
 }

@@ -1,8 +1,10 @@
 import { ChakraProvider, extendTheme } from '@chakra-ui/react'
 import { PoolType } from '@frontier-fi/sdk'
-import { EclpChartProvider } from '@repo/lib/modules/eclp/hooks/EclpChartProvider'
+import { EclpChart } from '@repo/lib/modules/eclp/components/EclpChart'
+import { EclpMeasureToggle } from '@repo/lib/modules/eclp/components/EclpMeasureToggle'
+import { EclpChartProvider, useEclpChart } from '@repo/lib/modules/eclp/hooks/EclpChartProvider'
 import { bn, fNumCustom } from '@repo/lib/shared/utils/numbers'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useForm } from 'react-hook-form'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { EclpConfigForm, PoolCreationForm } from '../types'
@@ -102,6 +104,58 @@ function PreviewHarness() {
   )
 }
 
+// The preview disables pair reversal (allowReverse=false), so Normalized is the axis flip here.
+function FlipAxisButton() {
+  const { isNormalized, setIsNormalized } = useEclpChart()
+  return <button onClick={() => setIsNormalized(!isNormalized)}>flip axis</button>
+}
+
+// The measure toggle is not part of the create-pool preview (no liquidity to swap against yet),
+// so the chart's measure overlay is exercised directly against the same preview profile.
+function MeasureHarness() {
+  const eclpLiquidityProfile = usePreviewEclpLiquidityProfile()
+
+  return (
+    <ChakraProvider theme={testTheme}>
+      <EclpChartProvider eclpLiquidityProfile={eclpLiquidityProfile} showPeakPrice>
+        <EclpChart />
+        <EclpMeasureToggle />
+        <FlipAxisButton />
+      </EclpChartProvider>
+    </ChakraProvider>
+  )
+}
+
+function bindFakeChart() {
+  const chartHandlers: Record<string, (event: unknown) => void> = {}
+  const zrHandlers: Record<string, (event: unknown) => void> = {}
+
+  const fakeChart = {
+    isDisposed: () => false,
+    getWidth: () => 600,
+    getHeight: () => 300,
+    convertToPixel: (_finder: unknown, [x, y]: [number, number]) => [x * 100, 300 - y],
+    on: vi.fn((event: string, handler: (event: unknown) => void) => {
+      chartHandlers[event] = handler
+    }),
+    off: vi.fn(),
+    getZr: () => ({
+      on: vi.fn((event: string, handler: (event: unknown) => void) => {
+        zrHandlers[event] = handler
+      }),
+      off: vi.fn(),
+    }),
+  }
+
+  const { onChartReady } = mockChartRender.mock.lastCall![0] as {
+    onChartReady: (chart: unknown) => void
+  }
+
+  act(() => onChartReady(fakeChart))
+
+  return { fakeChart, chartHandlers, zrHandlers }
+}
+
 describe('PreviewGyroEclpConfig', () => {
   beforeEach(() => {
     mockSpotPrice.numerator = '0'
@@ -192,6 +246,172 @@ describe('PreviewGyroEclpConfig', () => {
     })
 
     expect(screen.queryByText('Normalized')).not.toBeInTheDocument()
+  })
+
+  test('does not offer the price measure toggle in the create-pool preview', () => {
+    mockSpotPrice.numerator = '1'
+    mockSpotPrice.denominator = '1'
+
+    currentEclpValues = {
+      alpha: '0.99',
+      beta: '1.0001',
+      peakPrice: '0.9995',
+      lambda: '100',
+    }
+
+    render(<PreviewHarness />)
+
+    expect(screen.getByTestId('eclp-echarts')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Show price impact' })).not.toBeInTheDocument()
+  })
+
+  test('shows Show price impact toggle when in range and hides floating ECharts tooltip content while active', () => {
+    mockChartRender.mockClear()
+    mockSpotPrice.numerator = '1'
+    mockSpotPrice.denominator = '1'
+
+    currentEclpValues = {
+      alpha: '0.99',
+      beta: '1.0001',
+      peakPrice: '0.9995',
+      lambda: '100',
+    }
+
+    render(<MeasureHarness />)
+
+    const checkbox = screen.getByRole('checkbox', { name: 'Show price impact' })
+    expect(checkbox).not.toBeChecked()
+    expect(screen.queryByTestId('eclp-price-measure')).not.toBeInTheDocument()
+
+    expect(mockChartRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        option: expect.objectContaining({
+          tooltip: expect.objectContaining({ show: true, showContent: true }),
+        }),
+      })
+    )
+
+    fireEvent.click(checkbox)
+
+    expect(checkbox).toBeChecked()
+
+    // Hover events bind to the final echarts instance handed to onChartReady, and floating
+    // tooltip content is suppressed so it doesn't collide with the measure card.
+    expect(mockChartRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        onChartReady: expect.any(Function),
+        option: expect.objectContaining({
+          tooltip: expect.objectContaining({ show: true, showContent: false }),
+        }),
+      })
+    )
+  })
+
+  test('Show price impact measures from current price vertical and tracks cursor Y', () => {
+    mockChartRender.mockClear()
+    mockSpotPrice.numerator = '1'
+    mockSpotPrice.denominator = '1'
+
+    currentEclpValues = {
+      alpha: '0.99',
+      beta: '1.0001',
+      peakPrice: '0.9995',
+      lambda: '100',
+    }
+
+    render(<MeasureHarness />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show price impact' }))
+
+    const { fakeChart, chartHandlers, zrHandlers } = bindFakeChart()
+
+    expect(fakeChart.on).toHaveBeenCalledWith('updateAxisPointer', expect.any(Function))
+    expect(fakeChart.on).toHaveBeenCalledWith('finished', expect.any(Function))
+    expect(screen.queryByTestId('eclp-price-measure')).not.toBeInTheDocument()
+
+    act(() => {
+      zrHandlers.mousemove?.({ offsetY: 220 })
+      chartHandlers.updateAxisPointer?.({ axesInfo: [{ axisDim: 'x', value: 0.9995 }] })
+    })
+
+    const overlay = screen.getByTestId('eclp-price-measure')
+    expect(overlay).toHaveTextContent('0.9995')
+    expect(overlay).toHaveTextContent('-0.05%')
+    expect(overlay.querySelector('line')).toHaveAttribute('y1', '220')
+
+    act(() => {
+      zrHandlers.mousemove?.({ offsetY: 250 })
+    })
+
+    expect(screen.getByTestId('eclp-price-measure').querySelector('line')).toHaveAttribute(
+      'y1',
+      '250'
+    )
+  })
+
+  test('drops the remembered hover target when the price axis is rescaled (touch has no globalout)', () => {
+    mockChartRender.mockClear()
+    mockSpotPrice.numerator = '1.002508'
+    mockSpotPrice.denominator = '1'
+    mockSpotPrice.rateTokenA = '1.255081969318627477'
+    mockSpotPrice.rateTokenB = '1.176331165938233836'
+    mockUnwrapRates.unwrapRates = [1_004027778713733055n, ONE_E18]
+    mockUnwrapRates.displaySymbols = ['wstETH', 'rETH']
+
+    currentEclpValues = {
+      alpha: '0.9945',
+      peakPrice: '1.001',
+      beta: '1.016',
+      lambda: '1000',
+    }
+
+    render(<MeasureHarness />)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show price impact' }))
+
+    const { chartHandlers } = bindFakeChart()
+
+    // Market axis spans ~1.0568-1.0797 for this pool; hover just below current price.
+    act(() => {
+      chartHandlers.updateAxisPointer?.({ axesInfo: [{ axisDim: 'x', value: 1.06 }] })
+    })
+
+    expect(screen.getByTestId('eclp-price-measure')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('flip axis'))
+    expect(screen.queryByTestId('eclp-price-measure')).not.toBeInTheDocument()
+
+    // A redraw on the new axis must not resurrect the stale target.
+    act(() => {
+      chartHandlers.finished?.(undefined)
+    })
+
+    expect(screen.queryByTestId('eclp-price-measure')).not.toBeInTheDocument()
+  })
+
+  test('hides Show price impact toggle when there is no chart or when current price is out of range', () => {
+    currentEclpValues = {
+      alpha: '.',
+      beta: '.',
+      peakPrice: '.',
+      lambda: '100',
+    }
+
+    const { rerender } = render(<MeasureHarness />)
+    expect(screen.queryByRole('checkbox', { name: 'Show price impact' })).not.toBeInTheDocument()
+
+    // Spot (1.5) outside [0.99, 1.01] -> out of range -> toggle hidden
+    mockSpotPrice.numerator = '1.5'
+    mockSpotPrice.denominator = '1'
+
+    currentEclpValues = {
+      alpha: '0.99',
+      beta: '1.01',
+      peakPrice: '1',
+      lambda: '100',
+    }
+
+    rerender(<MeasureHarness />)
+    expect(screen.getByTestId('eclp-echarts')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Show price impact' })).not.toBeInTheDocument()
   })
 
   test('shows market-scaled summary cards by default and switches between Market and Normalized', () => {

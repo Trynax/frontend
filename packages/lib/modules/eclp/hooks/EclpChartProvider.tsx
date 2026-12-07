@@ -1,6 +1,6 @@
 import { bn, fNum, isBnParseable } from '@repo/lib/shared/utils/numbers'
 import { useColorMode, useTheme as useChakraTheme } from '@chakra-ui/react'
-import { createContext, PropsWithChildren, useMemo } from 'react'
+import { createContext, PropsWithChildren, useMemo, useState } from 'react'
 import { useMandatoryContext } from '@repo/lib/shared/utils/contexts'
 import { useSelectColor } from '@repo/lib/shared/hooks/useSelectColor'
 import { type ECLPLiquidityProfile } from './useGetECLPLiquidityProfile'
@@ -78,7 +78,10 @@ export function useEclpChartLogic(
     setIsNormalized,
     isLoading,
     poolTokens,
+    calcSwapFromSpot,
   } = eclpLiquidityProfile
+
+  const [showPriceMeasure, setShowPriceMeasure] = useState(false)
 
   const theme = useChakraTheme()
   const { colorMode } = useColorMode()
@@ -89,6 +92,10 @@ export function useEclpChartLogic(
   const tokens = useMemo(() => {
     return isReversed ? [...poolTokens].reverse().join(' / ') : poolTokens.join(' / ')
   }, [poolTokens, isReversed])
+
+  // Chart price is base quoted in quote — the quote token is the second displayed symbol.
+  const baseTokenSymbol = (isReversed ? poolTokens[1] : poolTokens[0]) ?? ''
+  const quoteTokenSymbol = (isReversed ? poolTokens[0] : poolTokens[1]) ?? ''
 
   const secondaryFontColor = selectColor('font', colorMode === 'light' ? 'primary' : 'secondary')
 
@@ -167,6 +174,16 @@ export function useEclpChartLogic(
     text: theme.colors.gray[400],
   }
 
+  // Measuring from the current price vertical is available whenever the spot marker is rendered.
+  const canMeasureFromSpot =
+    Boolean(data?.length) &&
+    poolIsInRange &&
+    isBnParseable(poolSpotPrice) &&
+    bn(poolSpotPrice!).isFinite() &&
+    bn(poolSpotPrice!).gt(0)
+
+  const isMeasuringFromSpot = canMeasureFromSpot && showPriceMeasure
+
   const options = useMemo(() => {
     if (!data?.length) return
 
@@ -184,7 +201,9 @@ export function useEclpChartLogic(
       },
       tooltip: {
         show: true,
-        showContent: true,
+        // Keep axisPointer active while measuring, but suppress ECharts' floating price box so
+        // it never collides with the measure card.
+        showContent: !isMeasuringFromSpot,
         trigger: 'axis',
         confine: true,
         extraCssText: `padding-right:2rem;border: none;${toolTipTheme.container}`,
@@ -573,6 +592,7 @@ export function useEclpChartLogic(
     chartColors,
     peakLineColor,
     colorMode,
+    isMeasuringFromSpot,
   ])
 
   const outOfRangeText =
@@ -590,12 +610,17 @@ export function useEclpChartLogic(
 
   return {
     options,
+    data,
     hasChartData: data?.length,
     poolIsInRange,
     poolSpotPrice,
     poolPeakPrice,
     poolLowerBound,
     poolUpperBound,
+    xMin,
+    xMax,
+    yMax,
+    isReversed,
     toggleIsReversed,
     hasRateAdjustment,
     isNormalized,
@@ -605,6 +630,13 @@ export function useEclpChartLogic(
     inRangeText,
     tokens,
     markerColors,
+    spotLineColor: fontHighlightColor,
+    baseTokenSymbol,
+    quoteTokenSymbol,
+    calcSwapFromSpot,
+    canMeasureFromSpot,
+    showPriceMeasure: isMeasuringFromSpot,
+    setShowPriceMeasure,
   }
 }
 
