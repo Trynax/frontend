@@ -3,10 +3,12 @@
 import { AlertProps, Text } from '@chakra-ui/react'
 import { ErrorAlert } from './ErrorAlert'
 import {
+  isAmountInAboveMaxError,
   isLedgerUnknownError,
   isNotEnoughGasError,
   isPausedError,
   isTooManyRequestsError,
+  isTransferFromFailedError,
   isUserRejectedError,
   isViemHttpFetchError,
 } from '../../utils/error-filters'
@@ -77,6 +79,29 @@ export function GenericError({ error: _error, customErrorName, skipError, ...res
         <Text color="black" variant="secondary">
           It looks like you don't have enough gas to complete this transaction. If you believe this
           is a mistake, please report it in <DiscordLink />.
+        </Text>
+      </ErrorAlert>
+    )
+  }
+
+  if (isAmountInAboveMaxError(_error)) {
+    return (
+      <ErrorAlert title={customErrorName || 'Slippage tolerance exceeded'} {...rest}>
+        <Text color="black" variant="secondary">
+          Pool balances changed beyond your slippage tolerance. Refresh the quote or increase your
+          slippage tolerance and try again.
+        </Text>
+      </ErrorAlert>
+    )
+  }
+
+  if (isTransferFromFailedError(_error)) {
+    return (
+      <ErrorAlert title={customErrorName || 'Token transfer failed'} {...rest}>
+        <Text color="black" variant="secondary">
+          The required token amount exceeded your wallet balance or allowance. If you are adding max
+          liquidity, pool balances may have shifted — try refreshing the quote or increasing your
+          slippage tolerance.
         </Text>
       </ErrorAlert>
     )

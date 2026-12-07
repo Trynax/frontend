@@ -1,3 +1,5 @@
+import { HumanAmount, Slippage, TokenAmount } from '@frontier-fi/sdk'
+import { Address, formatUnits } from 'viem'
 import { MobileStepTracker } from '@repo/lib/modules/transactions/transaction-steps/step-tracker/MobileStepTracker'
 import { useBreakpoints } from '@repo/lib/shared/hooks/useBreakpoints'
 import { Box, Divider, Card, VStack } from '@chakra-ui/react'
@@ -6,7 +8,7 @@ import { PoolActionsPriceImpactDetails } from '../../PoolActionsPriceImpactDetai
 import { useAddLiquidity } from '../AddLiquidityProvider'
 import { QuoteBptOut, ReceiptBptOut } from './BptOut'
 import { TokenRowGroup } from '@repo/lib/modules/tokens/TokenRow/TokenRowGroup'
-import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
+import { ApiToken, HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { AddLiquidityReceiptResult } from '@repo/lib/modules/transactions/transaction-steps/receipts/receipt.hooks'
 import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
@@ -23,6 +25,54 @@ import {
 } from '../../SlippageSelector'
 import { bn, isZero } from '@repo/lib/shared/utils/numbers'
 import { getCanStake } from '../../stake.helpers'
+import { isNativeAsset, isWrappedNativeAsset } from '@repo/lib/modules/tokens/token.helpers'
+import { isSameAddress } from '@repo/lib/shared/utils/addresses'
+import { useTotalUsdValue } from '@repo/lib/modules/tokens/useTotalUsdValue'
+import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import { SdkQueryAddLiquidityOutput } from '../add-liquidity.types'
+
+export function getProportionalSimulatedAmountsIn({
+  sdkAmountsIn,
+  tokens,
+  chain,
+  wethIsEth,
+  slippage,
+  slippageOption,
+}: {
+  sdkAmountsIn: TokenAmount[]
+  tokens: ApiToken[]
+  chain: GqlChain
+  wethIsEth: boolean
+  slippage: string
+  slippageOption: SlippageOptions
+}): HumanTokenAmountWithSymbol[] {
+  const slippagePercent = Slippage.fromPercentage(`${Number(slippage || 0)}`)
+
+  return tokens.flatMap<HumanTokenAmountWithSymbol>(token => {
+    const tokenAddress = token.address as Address
+
+    const matched = sdkAmountsIn.find(amountIn => {
+      if (wethIsEth && isNativeAsset(tokenAddress, chain)) {
+        return isWrappedNativeAsset(amountIn.token.address, chain)
+      }
+
+      return isSameAddress(amountIn.token.address, tokenAddress)
+    })
+
+    if (!matched) return []
+
+    const rawAmount =
+      slippageOption === 'max' ? slippagePercent.applyTo(matched.amount) : matched.amount
+
+    return [
+      {
+        tokenAddress,
+        humanAmount: formatUnits(rawAmount, matched.token.decimals) as HumanAmount,
+        symbol: token.symbol,
+      },
+    ]
+  })
+}
 
 export function AddLiquiditySummary({
   isLoading: isLoadingReceipt,
@@ -37,6 +87,8 @@ export function AddLiquiditySummary({
     humanAmountsIn,
     hasQuoteContext,
     tokens,
+    validTokens,
+    wethIsEth,
     addLiquidityTxHash,
     addLiquidityTxSuccess,
     slippage,
@@ -47,9 +99,29 @@ export function AddLiquiditySummary({
   const { pool } = usePool()
   const { isMobile } = useBreakpoints()
   const { userAddress, isLoading: isUserAddressLoading } = useUserAccount()
+  const { usdValueFor } = useTotalUsdValue(validTokens)
 
   // Order amountsIn like the form inputs which uses the tokens array.
-  const [selectedSlippage, setSelectedSlippage] = useState(0)
+  const [slippageOption, setSlippageOption] = useState<SlippageOptions>('max')
+  const selectedSlippage = slippageOption === 'zero' ? Number(slippage || 0) / 100 : 0
+
+  const sdkAmountsIn = (simulationQuery.data as SdkQueryAddLiquidityOutput | undefined)
+    ?.sdkQueryOutput?.amountsIn
+
+  const simulatedMaxAmountsIn = useMemo(() => {
+    if (!wantsProportional || !sdkAmountsIn?.length) return undefined
+
+    const amounts = getProportionalSimulatedAmountsIn({
+      sdkAmountsIn,
+      tokens,
+      chain: pool.chain,
+      wethIsEth,
+      slippage,
+      slippageOption: 'max',
+    })
+
+    return amounts.length > 0 ? amounts : undefined
+  }, [wantsProportional, sdkAmountsIn, tokens, pool.chain, wethIsEth, slippage])
 
   const amountsIn = useMemo(() => {
     if (wantsUnbalanced) {
@@ -64,8 +136,25 @@ export function AddLiquiditySummary({
         })) as HumanTokenAmountWithSymbol[]
     }
 
+    if (simulatedMaxAmountsIn) {
+      return slippageOption === 'max'
+        ? simulatedMaxAmountsIn
+        : getProportionalSimulatedAmountsIn({
+            sdkAmountsIn: sdkAmountsIn!,
+            tokens,
+            chain: pool.chain,
+            wethIsEth,
+            slippage,
+            slippageOption: 'zero',
+          })
+    }
+
     return tokens
-      .map(token => humanAmountsIn.find(amount => amount.tokenAddress === token?.address))
+      .map(token =>
+        humanAmountsIn.find(amount =>
+          isSameAddress(amount.tokenAddress, (token?.address || '') as Address)
+        )
+      )
       .filter(Boolean)
       .map(amount => ({
         ...amount,
@@ -73,7 +162,22 @@ export function AddLiquiditySummary({
           .times(1 - selectedSlippage)
           .toString(),
       })) as HumanTokenAmountWithSymbol[]
-  }, [humanAmountsIn, tokens, wantsUnbalanced, selectedSlippage])
+  }, [
+    humanAmountsIn,
+    tokens,
+    wantsUnbalanced,
+    simulatedMaxAmountsIn,
+    sdkAmountsIn,
+    pool.chain,
+    wethIsEth,
+    slippage,
+    slippageOption,
+    selectedSlippage,
+  ])
+
+  const summaryTotalUSDValue = simulatedMaxAmountsIn
+    ? usdValueFor(simulatedMaxAmountsIn)
+    : totalUSDValue
 
   const shouldShowErrors = hasQuoteContext ? addLiquidityTxSuccess : addLiquidityTxHash
   const shouldShowReceipt = addLiquidityTxHash && !isLoadingReceipt && sentTokens.length > 0
@@ -104,8 +208,7 @@ export function AddLiquiditySummary({
     wantsProportional || wantsUnbalanced ? "You're adding at most:" : "You're adding (exactly)"
 
   const calculateSlippage = (value: SlippageOptions) => {
-    if (value === 'zero') setSelectedSlippage(Number(slippage) / 100)
-    else if (value === 'max') setSelectedSlippage(0)
+    setSlippageOption(value)
   }
 
   return (
@@ -131,7 +234,7 @@ export function AddLiquiditySummary({
             )
           }
           tokens={tokens}
-          totalUSDValue={hasQuoteContext ? totalUSDValue : undefined}
+          totalUSDValue={hasQuoteContext ? summaryTotalUSDValue : undefined}
         />
       </Card>
 
@@ -164,7 +267,7 @@ export function AddLiquiditySummary({
                 isAddLiquidity
                 isSummary
                 slippage={slippage}
-                totalUSDValue={totalUSDValue}
+                totalUSDValue={summaryTotalUSDValue}
               />
             </VStack>
           </Card>

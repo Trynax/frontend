@@ -6,7 +6,7 @@ import { NetworkSwitchButton, useChainSwitch } from '@repo/lib/modules/web3/useC
 import { GenericError } from '@repo/lib/shared/components/errors/GenericError'
 import { getGqlChain } from '@repo/lib/config/app.config'
 import { TransactionTimeoutError } from '@repo/lib/shared/components/errors/TransactionTimeoutError'
-import { useEffect, useRef, useState } from 'react'
+import { ReactNode, useEffect, useRef, useState } from 'react'
 import { ensureError } from '@repo/lib/shared/utils/errors'
 import { LabelWithIcon } from '@repo/lib/shared/components/btns/button-group/LabelWithIcon'
 import { getTransactionButtonLabel } from './transaction-button.helpers'
@@ -19,14 +19,23 @@ import { Address } from 'viem'
 import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
 import { BalAlertContent } from '@repo/lib/shared/components/alerts/BalAlertContent'
 
+export type TransactionRecoveryAction = {
+  label: string
+  loadingText?: string
+  isLoading?: boolean
+  onClick: () => void | Promise<void>
+}
+
 interface Props {
   step: {
     labels: TransactionLabels
     isComplete?: () => boolean
   } & ManagedResult
+  renderError?: (error: Error) => ReactNode
+  recoveryAction?: TransactionRecoveryAction
 }
 
-export function TransactionStepButton({ step }: Props) {
+export function TransactionStepButton({ step, renderError, recoveryAction }: Props) {
   const { chainId, simulation, labels, executeAsync } = step
   const [executionError, setExecutionError] = useState<Error>()
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -140,9 +149,15 @@ export function TransactionStepButton({ step }: Props) {
     }
   }, [safeTxHash])
 
+  const showRecoveryAction = Boolean(
+    transactionState === TransactionState.Error && recoveryAction && !isComplete
+  )
+
   return (
     <VStack width="full">
-      {transactionState === TransactionState.Error && <TransactionError step={step} />}
+      {transactionState === TransactionState.Error && (
+        <TransactionError renderError={renderError} step={step} />
+      )}
       {!isConnected && <ConnectWallet width="full" />}
       {isConnected && shouldChangeNetwork && <NetworkSwitchButton chainId={chainId} />}
       {safeTxHash && safeTxDetails?.txStatus && (
@@ -164,31 +179,48 @@ export function TransactionStepButton({ step }: Props) {
 
       {!shouldChangeNetwork && isConnected && (
         <Button
-          isDisabled={isButtonDisabled}
-          isLoading={isButtonLoading}
-          loadingText={getButtonLabel()}
-          onClick={handleOnClick}
+          isDisabled={showRecoveryAction ? false : isButtonDisabled}
+          isLoading={showRecoveryAction ? recoveryAction?.isLoading : isButtonLoading}
+          loadingText={
+            showRecoveryAction
+              ? recoveryAction?.loadingText || recoveryAction?.label
+              : getButtonLabel()
+          }
+          onClick={
+            showRecoveryAction && recoveryAction
+              ? () => void recoveryAction.onClick()
+              : handleOnClick
+          }
           size="lg"
           variant="primary"
           w="full"
           width="full"
         >
-          <LabelWithIcon icon="gas">{getButtonLabel()}</LabelWithIcon>
+          {showRecoveryAction && recoveryAction ? (
+            recoveryAction.label
+          ) : (
+            <LabelWithIcon icon="gas">{getButtonLabel()}</LabelWithIcon>
+          )}
         </Button>
       )}
     </VStack>
   )
 }
 
-function TransactionError({ step }: Props) {
+function TransactionError({ step, renderError }: Pick<Props, 'step' | 'renderError'>) {
+  const renderResolvedError = (error: Error) => {
+    const customError = renderError?.(error)
+    return customError ?? <GenericError error={error} />
+  }
+
   if (step.simulation.error) {
-    return <GenericError error={step.simulation.error} />
+    return renderResolvedError(step.simulation.error)
   }
 
   const executionError = step.execution.error
-  if (executionError) return <GenericError error={executionError} />
+  if (executionError) return renderResolvedError(executionError)
 
-  if (step.safeTxError) return <GenericError error={step.safeTxError} />
+  if (step.safeTxError) return renderResolvedError(step.safeTxError)
 
   const resultError = step.result.error
 
@@ -201,7 +233,7 @@ function TransactionError({ step }: Props) {
       return <TransactionTimeoutError chain={chain} transactionHash={transactionHash} />
     }
 
-    return <GenericError error={resultError} />
+    return renderResolvedError(resultError)
   }
 
   return null
