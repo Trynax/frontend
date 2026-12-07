@@ -34,8 +34,6 @@ export function PoolDetail() {
 
     if (userHasLiquidity) {
       router.prefetch(`${pathname}/remove-liquidity`)
-      router.prefetch(`${pathname}/stake`)
-      router.prefetch(`${pathname}/unstake`)
     }
   }, [router])
 

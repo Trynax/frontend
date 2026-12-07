@@ -79,7 +79,7 @@ export function isV3SwapRoute(simulationQuery: SwapSimulationQueryResult): boole
 
 export function orderRouteVersion(simulationQuery: SwapSimulationQueryResult): number {
   const queryData = simulationQuery.data as SdkSimulateSwapResponse
-  const orderRouteVersion = queryData ? queryData.protocolVersion : 2
+  const orderRouteVersion = queryData ? queryData.protocolVersion : 3
   return orderRouteVersion
 }
 

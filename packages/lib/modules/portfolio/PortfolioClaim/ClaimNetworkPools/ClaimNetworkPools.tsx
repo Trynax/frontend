@@ -9,12 +9,12 @@ import { useHasMerklRewards } from '../../merkl/useHasMerklRewards'
 import { MerklAlert } from '../../merkl/MerklAlert'
 import { motion } from 'motion/react'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
-import { getChainId } from '@repo/lib/config/app.config'
+import { getChainId, getNetworkConfig } from '@repo/lib/config/app.config'
 import { useBreakpoints } from '@repo/lib/shared/hooks/useBreakpoints'
 import { NetworkIcon } from '@repo/lib/shared/components/icons/NetworkIcon'
 import { WalletIcon } from '@repo/lib/shared/components/icons/WalletIcon'
 import { ConnectButton } from '@rainbow-me/rainbowkit'
-import { GqlChainValues, type AppChain } from '@repo/lib/shared/services/api/graphql-enums'
+import { type AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 
 interface NetworkConfig {
   chain: AppChain
@@ -22,19 +22,19 @@ interface NetworkConfig {
   displayProps?: Record<string, any>
 }
 
-const balancerNetworksConfig: NetworkConfig[] = [
-  { chain: GqlChainValues.Mainnet, name: 'Ethereum', displayProps: {} },
-  {
-    chain: GqlChainValues.Arbitrum,
-    name: 'Arbitrum',
-    displayProps: { display: { base: 'none', md: 'block' } },
-  },
-  {
-    chain: GqlChainValues.Base,
-    name: 'Base',
-    displayProps: { display: { base: 'none', md: 'none', lg: 'block' } },
-  },
+const DISPLAY_PROPS_BY_SLOT: Record<string, any>[] = [
+  {},
+  { display: { base: 'none', md: 'block' } },
+  { display: { base: 'none', md: 'none', lg: 'block' } },
 ]
+
+const rewardsNetworksConfig: NetworkConfig[] = PROJECT_CONFIG.merklRewardsChains.map(
+  (chain, index) => ({
+    chain,
+    name: getNetworkConfig(chain).shortName,
+    displayProps: DISPLAY_PROPS_BY_SLOT[index] ?? DISPLAY_PROPS_BY_SLOT[2],
+  })
+)
 
 const SLOT_COUNT = 3
 const GRID_COLUMNS = { base: 1, md: 2, lg: 3 }
@@ -58,7 +58,7 @@ export function ClaimNetworkPools() {
   const { isDesktop } = useBreakpoints()
   const iconSize = isDesktop ? 12 : 8
 
-  const currentNetworks = balancerNetworksConfig
+  const currentNetworks = rewardsNetworksConfig
 
   // Empty network placeholders (Eth / Arb / Base "Nothing to claim") are intentional
   // on Balancer when gauges exist elsewhere; Frontier has no gauges, so hide the

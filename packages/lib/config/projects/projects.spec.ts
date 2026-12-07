@@ -20,6 +20,7 @@ describe('Project configs', () => {
     expect(ProjectConfigFrontier.supportedNetworks).toContain('SEPOLIA')
     expect(ProjectConfigFrontier.defaultNetwork).toBe('MAINNET')
     expect(ProjectConfigFrontier.ensNetwork).toBe('MAINNET')
+    expect(ProjectConfigFrontier.corePoolId).toBeUndefined()
   })
 
   test('frontier footer columns, attribution, and social links include DefiLlama, DeBank, Status, and MAXYZ', () => {
