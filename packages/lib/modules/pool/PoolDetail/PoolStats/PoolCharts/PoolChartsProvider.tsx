@@ -1,6 +1,6 @@
 import { theme as defaultTheme, useColorMode, useTheme as useChakraTheme } from '@chakra-ui/react'
 import { readThemeToken } from '@repo/lib/shared/services/chakra/read-theme-token'
-import { addHours, differenceInDays, format } from 'date-fns'
+import { addHours, format } from 'date-fns'
 import {
   GetPoolSnapshotsDocument,
   GqlPoolSnapshotDataRange,
@@ -20,10 +20,16 @@ import { escapeHtml } from '@repo/lib/shared/utils/strings'
 
 type NonEmptyPoolChartPeriods = [PoolChartPeriod, ...PoolChartPeriod[]]
 
-/** Map API UTC-midnight snapshot timestamps to local midnight of the same Y-M-D. */
-function utcMidnightToLocalCalendarMidnight(utcMidnightUnix: number): number {
-  const utc = new Date(utcMidnightUnix * 1000)
-  return new Date(utc.getUTCFullYear(), utc.getUTCMonth(), utc.getUTCDate()).getTime() / 1000
+const SECONDS_PER_DAY = 86_400
+
+const utcMonthDayFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  timeZone: 'UTC',
+})
+
+function formatUtcMonthDay(unixSeconds: number): string {
+  return utcMonthDayFormatter.format(new Date(unixSeconds * 1000))
 }
 
 const MIN_DISPLAY_PERIOD_DAYS = 30
@@ -96,6 +102,7 @@ export const getDefaultPoolChartOptions = (
   }
 
   return {
+    useUTC: true,
     grid: {
       left: '1.5%',
       right: '2.5%',
@@ -111,7 +118,7 @@ export const getDefaultPoolChartOptions = (
       splitNumber: 3,
       axisLabel: {
         formatter: (value: number) => {
-          return format(new Date(value * 1000), 'MMM d')
+          return formatUtcMonthDay(value)
         },
         color: readThemeToken(theme.semanticTokens.colors.font.primary),
         opacity: 0.5,
@@ -123,7 +130,7 @@ export const getDefaultPoolChartOptions = (
         type: 'line',
         label: {
           formatter: (params: any) => {
-            return format(new Date(params.value * 1000), 'MMM d')
+            return formatUtcMonthDay(params.value)
           },
         },
       },
@@ -170,7 +177,7 @@ export const getDefaultPoolChartOptions = (
       formatter: (params: any) => {
         const data = Array.isArray(params) ? params[0] : params
         const date = new Date(data.value[0] * 1000)
-        const formattedDate = format(date, 'MMM d')
+        const formattedDate = `${formatUtcMonthDay(data.value[0])} UTC`
         const dateWithOneHourAdded = addHours(date, 1)
         const formattedDateWithTimeRange = `${format(date, 'MMM d haaa')}-${format(dateWithOneHourAdded, 'haaa')}`
 
@@ -228,36 +235,6 @@ export function usePoolChartsLogic() {
 
   const isCowPool = isCowAmmPool(pool.type)
 
-  const chartValueSum = useMemo(() => {
-    if (!data?.snapshots) return null
-
-    let val = 0
-
-    if (activeTab.value === PoolChartTab.TVL) {
-      val = Number(tvl)
-    }
-
-    if (activeTab.value === PoolChartTab.FEES) {
-      val = data?.snapshots.reduce((acc, snapshot) => {
-        return acc + Number(snapshot.fees24h)
-      }, 0)
-    }
-
-    if (activeTab.value === PoolChartTab.SURPLUS) {
-      val = data?.snapshots.reduce((acc, snapshot) => {
-        return acc + Number(snapshot.surplus24h)
-      }, 0)
-    }
-
-    if (activeTab.value === PoolChartTab.VOLUME) {
-      val = data?.snapshots.reduce((acc, snapshot) => {
-        return acc + Number(snapshot.volume24h)
-      }, 0)
-    }
-
-    return toCurrency(val, { abbreviated: false })
-  }, [data?.snapshots, activeTab, toCurrency, tvl])
-
   const chartData = useMemo(() => {
     const snapshots = data?.snapshots
     if (!snapshots) return []
@@ -295,24 +272,20 @@ export function usePoolChartsLogic() {
   }, [data?.snapshots, activeTab])
 
   const processedChartData = useMemo(() => {
-    // Bucket days in the browser's local timezone so labels match the user's calendar
-    // (e.g. NYC evening still shows "today" as Oct 27 while UTC has rolled to Oct 28).
+    // Backend snapshots are bucketed by UTC midnight; anchor the chart in UTC so
+    // visible bars match API snapshots 1-to-1 across all browser timezones.
     const today = new Date()
-    today.setHours(0, 0, 0, 0)
+    today.setUTCHours(0, 0, 0, 0)
+    const todayUtc = today.getTime() / 1000
 
-    // API snapshots are UTC midnight; remap to local midnight of the same Y-M-D so we
-    // only show a calendar day once it exists for the user locally.
-    const localChartData: [number, string][] = chartData.map(([timestamp, value]) => [
-      utcMidnightToLocalCalendarMidnight(timestamp),
-      value,
-    ])
-
-    const firstChartDataEl = localChartData[0]
+    const firstChartDataEl = chartData[0]
+    const lastChartDataEl = chartData[chartData.length - 1]
+    const endDayUtc = Math.max(todayUtc, lastChartDataEl ? lastChartDataEl[0] : todayUtc)
     const processedElements: [number, string][] = []
     const isSelectedTabTVL = activeTab.value === PoolChartTab.TVL
 
-    const minDataDate = firstChartDataEl ? Number(firstChartDataEl[0]) * 1000 : today.getTime()
-    const daysSinceMinDataDate = differenceInDays(today, new Date(minDataDate))
+    const minDayUtc = firstChartDataEl ? firstChartDataEl[0] : endDayUtc
+    const daysSinceMinDataDate = Math.floor((endDayUtc - minDayUtc) / SECONDS_PER_DAY) + 1
 
     const initialTotalLiquidity = isSelectedTabTVL
       ? firstChartDataEl
@@ -323,25 +296,21 @@ export function usePoolChartsLogic() {
     const iterateTo =
       activePeriod.value in dataRangeToDaysMap
         ? dataRangeToDaysMap[activePeriod.value]
-        : daysSinceMinDataDate > MIN_DISPLAY_PERIOD_DAYS
-          ? daysSinceMinDataDate
-          : MIN_DISPLAY_PERIOD_DAYS
+        : Math.max(daysSinceMinDataDate, MIN_DISPLAY_PERIOD_DAYS)
 
     if (iterateTo === undefined) {
       throw new Error("DataRangeToDaysMap doesn't have a value for the selected period")
     }
 
     for (let i = 0; i < iterateTo; i++) {
-      const currentDay = new Date(today)
-      currentDay.setDate(today.getDate() - i)
-      const timestamp = currentDay.getTime() / 1000
+      const timestamp = endDayUtc - i * SECONDS_PER_DAY
 
       // If the active tab is TVL, we check if there is enough data to display
       // and if not, add current TVL to the last item
       // and fill start of the selected range with initialTotalLiquidity
       if (activeTab.value === PoolChartTab.TVL) {
         if (i === 0) {
-          const existingEntry = localChartData.find(item => item[0] === timestamp)
+          const existingEntry = chartData.find(item => item[0] === timestamp)
 
           if (existingEntry) {
             processedElements.push(existingEntry)
@@ -349,7 +318,7 @@ export function usePoolChartsLogic() {
             processedElements.push([timestamp, pool.dynamicData.totalLiquidity])
           }
         } else if (i === iterateTo - 1) {
-          const existingEntry = localChartData.find(item => item[0] === timestamp)
+          const existingEntry = chartData.find(item => item[0] === timestamp)
 
           if (existingEntry) {
             processedElements.push(existingEntry)
@@ -363,7 +332,7 @@ export function usePoolChartsLogic() {
             processedElements.push([timestamp, isEarlierThanCreation ? '0' : initialTotalLiquidity])
           }
         } else {
-          const existingEntry = localChartData.find(item => item[0] === timestamp)
+          const existingEntry = chartData.find(item => item[0] === timestamp)
 
           if (existingEntry) {
             processedElements.push(existingEntry)
@@ -375,7 +344,7 @@ export function usePoolChartsLogic() {
 
       // If the active tab is not TVL, we check if there is enough data to display
       // for each day and if not, add 0 to days without data
-      const existingEntry = localChartData.find(item => item[0] === timestamp)
+      const existingEntry = chartData.find(item => item[0] === timestamp)
 
       if (existingEntry) {
         processedElements.push(existingEntry)
@@ -384,7 +353,6 @@ export function usePoolChartsLogic() {
       }
     }
 
-    // Local midnights — ECharts already interprets timestamps in the browser timezone.
     return processedElements
   }, [
     activePeriod.value,
@@ -393,6 +361,17 @@ export function usePoolChartsLogic() {
     pool.createTime,
     pool.dynamicData.totalLiquidity,
   ])
+
+  const chartValueSum = useMemo(() => {
+    if (!data?.snapshots) return null
+
+    const val =
+      activeTab.value === PoolChartTab.TVL
+        ? Number(tvl)
+        : processedChartData.reduce((acc, [, value]) => acc + Number(value), 0)
+
+    return toCurrency(val, { abbreviated: false })
+  }, [data?.snapshots, activeTab.value, processedChartData, toCurrency, tvl])
 
   const defaultChartOptions = getDefaultPoolChartOptions(toCurrency, theme)
 

@@ -28,6 +28,8 @@ export function useAddLiquiditySteps({
   humanAmountsIn,
   simulationQuery,
   slippage,
+  wantsProportional,
+  refetchQuote,
 }: AddLiquidityStepsParams) {
   const { pool, chainId, chain } = usePool()
   const shouldBatchTransactions = useShouldBatchTransactions()
@@ -104,6 +106,8 @@ export function useAddLiquiditySteps({
     humanAmountsIn,
     simulationQuery,
     slippage,
+    wantsProportional,
+    refetchQuote,
   })
 
   const approveAndAddSteps = getApprovalAndAddSteps({
