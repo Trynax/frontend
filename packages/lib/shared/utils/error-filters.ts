@@ -1,6 +1,40 @@
+import { BaseError, decodeErrorResult, isHex } from 'viem'
 import { hasSurgeHook } from '@repo/lib/modules/pool/pool.helpers'
 import { Pool } from '@repo/lib/modules/pool/pool.types'
 import { ErrorWithOptionalShortMessage } from '../components/errors/GenericError'
+
+const AMOUNT_IN_ABOVE_MAX_ABI = [
+  {
+    type: 'error',
+    name: 'AmountInAboveMax',
+    inputs: [
+      { name: 'tokenIn', type: 'address' },
+      { name: 'amountIn', type: 'uint256' },
+      { name: 'maxAmountIn', type: 'uint256' },
+    ],
+  },
+] as const
+
+function walkErrorChain(error?: ErrorWithOptionalShortMessage | null) {
+  const nodes: Record<string, unknown>[] = []
+  if (!error) return nodes
+
+  const seen = new Set<unknown>()
+
+  const push = (start: unknown) => {
+    for (let cur = start, i = 0; i < 10 && cur && typeof cur === 'object' && !seen.has(cur); i++) {
+      seen.add(cur)
+      const record = cur as Record<string, unknown>
+      nodes.push(record)
+      cur = record.cause
+    }
+  }
+
+  push(error)
+  push((error as BaseError).walk?.())
+
+  return nodes
+}
 
 export function isUserRejectedError(error: Error): boolean {
   return (
@@ -153,4 +187,46 @@ export function isLedgerUnknownError(error?: ErrorWithOptionalShortMessage | nul
 
 export function isSwapWithNoPathsError(errorMessage: string) {
   return errorMessage.includes('Must contain at least 1 path.')
+}
+
+export function isTransferFromFailedError(error?: ErrorWithOptionalShortMessage | null): boolean {
+  return walkErrorChain(error).some(node =>
+    [node.message, node.shortMessage, node.details].some(
+      val =>
+        typeof val === 'string' &&
+        (val.includes('TRANSFER_FROM_FAILED') ||
+          val.toLowerCase().includes('transfer amount exceeds balance'))
+    )
+  )
+}
+
+export function isAmountInAboveMaxError(error?: ErrorWithOptionalShortMessage | null): boolean {
+  return walkErrorChain(error).some(node => {
+    if (
+      [node.message, node.shortMessage, node.details].some(
+        val => typeof val === 'string' && val.includes('AmountInAboveMax')
+      )
+    ) {
+      return true
+    }
+
+    if (typeof node.data === 'string' && isHex(node.data) && node.data !== '0x') {
+      try {
+        return (
+          decodeErrorResult({ abi: AMOUNT_IN_ABOVE_MAX_ABI, data: node.data }).errorName ===
+          'AmountInAboveMax'
+        )
+      } catch {
+        return false
+      }
+    }
+
+    return false
+  })
+}
+
+export function isProportionalAddQuoteStaleError(
+  error?: ErrorWithOptionalShortMessage | null
+): boolean {
+  return isAmountInAboveMaxError(error) || isTransferFromFailedError(error)
 }

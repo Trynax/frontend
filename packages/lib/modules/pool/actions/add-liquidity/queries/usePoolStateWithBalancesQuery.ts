@@ -12,11 +12,13 @@ import { getChainId } from '@repo/lib/config/app.config'
 
 export type PoolStateWithBalancesQueryResult = ReturnType<typeof usePoolStateWithBalancesQuery>
 
+export const poolStateWithBalancesQueryKey = (poolId: string) => [poolId] as const
+
 export function usePoolStateWithBalancesQuery(pool: Pool) {
   const chainId = getChainId(pool.chain)
   const { data: blockNumber } = useBlockNumber({ chainId })
 
-  const queryKey = [pool.id]
+  const queryKey = poolStateWithBalancesQueryKey(pool.id)
 
   const helpers = new LiquidityActionHelpers(pool)
 
