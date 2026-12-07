@@ -17,7 +17,7 @@ import {
   Tooltip,
   VStack,
 } from '@chakra-ui/react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AddLiquidityModal } from '../modal/AddLiquidityModal'
 import { useAddLiquidity } from '../AddLiquidityProvider'
 import { bn, fNum, formatFalsyValueAsDash } from '@repo/lib/shared/utils/numbers'
@@ -41,10 +41,11 @@ import { ConnectWallet } from '@repo/lib/modules/web3/ConnectWallet'
 import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
 import { SafeAppAlert } from '@repo/lib/shared/components/alerts/SafeAppAlert'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
-import { AddLiquidityFormTabs } from './AddLiquidityFormTabs'
+import { AddLiquidityFormTabs, AddLiquidityTab } from './AddLiquidityFormTabs'
 import { UnbalancedAddError } from '@repo/lib/shared/components/errors/UnbalancedAddError'
 import { isUnbalancedAddError } from '@repo/lib/shared/utils/error-filters'
-import { isAutoRange, supportsWethIsEth } from '../../../pool.helpers'
+import { supportsWethIsEth } from '../../../pool.helpers'
+import { ZapFormTab } from '../zap/ZapFormTab'
 import { UnbalancedNestedAddError } from '@repo/lib/shared/components/errors/UnbalancedNestedAddError'
 import { usePoolMetadata } from '../../../metadata/usePoolMetadata'
 import { useGetPoolRewards } from '../../../useGetPoolRewards'
@@ -67,7 +68,7 @@ export function AddLiquidityForm() {
 }
 
 function AddLiquidityMainForm() {
-  const [tabIndex, setTabIndex] = useState(0)
+  const [activeTab, setActiveTab] = useState<AddLiquidityTab>('flexible')
   const nextBtn = useRef(null)
 
   const {
@@ -101,23 +102,20 @@ function AddLiquidityMainForm() {
   const { calculatePotentialYield } = useGetPoolRewards(pool)
   const { toCurrency } = useCurrency()
 
-  const setFlexibleTab = () => {
-    setTabIndex(0)
-    setWantsProportional(false)
-    setWantsUnbalanced(false)
-  }
+  const handleTabChange = useCallback(
+    (tab: AddLiquidityTab) => {
+      setActiveTab(tab)
+      setWantsProportional(tab === 'proportional')
+      setWantsUnbalanced(false)
+    },
+    [setWantsProportional, setWantsUnbalanced]
+  )
 
-  const setProportionalTab = () => {
-    setTabIndex(1)
-    setWantsProportional(true)
-    setWantsUnbalanced(false)
-  }
+  const setProportionalTab = useCallback(() => {
+    handleTabChange('proportional')
+  }, [handleTabChange])
 
-  const setUnbalancedTab = () => {
-    setTabIndex(isAutoRange(pool.type) ? 0 : 2)
-    setWantsProportional(false)
-    setWantsUnbalanced(true)
-  }
+  const isZapTab = activeTab === 'zap'
 
   useEffect(() => {
     setPriceImpact(priceImpactQuery.data)
@@ -212,118 +210,126 @@ function AddLiquidityMainForm() {
           )}
 
           <AddLiquidityFormTabs
+            activeTab={activeTab}
             nestedAddLiquidityEnabled={nestedAddLiquidityEnabled}
-            setFlexibleTab={setFlexibleTab}
-            setProportionalTab={setProportionalTab}
-            setUnbalancedTab={setUnbalancedTab}
-            tabIndex={tabIndex}
+            onTabChange={handleTabChange}
             totalUSDValue={totalUSDValue}
             wantsUnbalanced={wantsUnbalanced}
           />
-          {!wantsProportional && shouldShowUnbalancedError && (
-            <UnbalancedAddError
-              error={(simulationQuery.error || priceImpactQuery.error) as Error}
-              goToProportionalAdds={setProportionalTab}
-              isProportionalSupported={!nestedAddLiquidityEnabled}
-              pool={pool}
-            />
-          )}
-          {bufferBalanceWarning}
-          <VStack align="start" spacing="sm" w="full">
-            {!simulationQuery.isError && (
-              <PriceImpactAccordion
-                accordionButtonComponent={
-                  <HStack gap="xs">
-                    <Text color="font.secondary" fontSize="sm" variant="secondary">
-                      {wantsProportional ? 'Max slippage:' : 'Potential losses:'}
-                    </Text>
-                    {isFetching ? (
-                      <Skeleton h="16px" w="40px" />
-                    ) : (
-                      <Text color={priceImpactColor} fontSize="sm" variant="secondary">
-                        {wantsProportional ? fNum('slippage', slippage) : priceImpactLabel}
-                      </Text>
-                    )}
-                  </HStack>
-                }
-                accordionPanelComponent={
-                  <PoolActionsPriceImpactDetails
-                    bptAmount={simulationQuery.data?.bptOut.amount}
-                    isAddLiquidity
-                    isLoading={isFetching}
-                    slippage={slippage}
-                    totalUSDValue={totalUSDValue}
-                  />
-                }
-                action="add"
-                avoidPriceImpactAlert={shouldShowUnbalancedError}
-                cannotCalculatePriceImpact={cannotCalculatePriceImpactError(priceImpactQuery.error)}
-                isDisabled={!wantsProportional && !priceImpactQuery.data}
-              />
-            )}
-          </VStack>
-          <Grid gap="sm" templateColumns="1fr 1fr" w="full">
-            <GridItem>
-              <Card minHeight="full" p={['sm', 'ms']} variant="subSection" w="full">
-                <VStack align="start" gap="sm">
-                  <Text fontSize="sm" fontWeight="500" lineHeight="16px">
-                    Total
-                  </Text>
-                  <Text fontSize="md" fontWeight="700" lineHeight="16px">
-                    {formatFalsyValueAsDash(totalUSDValue, toCurrency, {
-                      showZeroAmountAsDash: true,
-                    })}
-                  </Text>
-                </VStack>
-              </Card>
-            </GridItem>
-            <GridItem>
-              <AddLiquidityPotentialWeeklyYield
-                totalUsdValue={totalUSDValue}
-                weeklyYield={calculatePotentialYield(totalUSDValue)}
-              />
-            </GridItem>
-          </Grid>
-          {showAcceptPoolRisks && <AddLiquidityFormCheckbox />}
-          {!simulationQuery.isError && priceImpactQuery.isError && (
-            <PriceImpactError priceImpactQuery={priceImpactQuery} />
-          )}
-          {simulationQuery.isError && nestedAddLiquidityEnabled && (
-            <UnbalancedNestedAddError error={simulationQuery.error} />
-          )}
-          {simulationQuery.isError && !nestedAddLiquidityEnabled && (
-            <GenericError
-              customErrorName="Error in query simulation"
-              error={simulationQuery.error}
-              skipError={shouldShowUnbalancedError}
-            />
-          )}
-
-          {isConnected ? (
-            <Tooltip label={isDisabled ? disabledReason : ''}>
-              <Button
-                isDisabled={isDisabled}
-                isLoading={isLoading}
-                onClick={() => !isDisabled && onModalOpen()}
-                ref={nextBtn}
-                size="lg"
-                variant="secondary"
-                w="full"
-              >
-                Next
-              </Button>
-            </Tooltip>
+          {isZapTab ? (
+            <ZapFormTab />
           ) : (
-            <ConnectWallet size="lg" variant="primary" w="full" />
+            <>
+              {!wantsProportional && shouldShowUnbalancedError && (
+                <UnbalancedAddError
+                  error={(simulationQuery.error || priceImpactQuery.error) as Error}
+                  goToProportionalAdds={setProportionalTab}
+                  isProportionalSupported={!nestedAddLiquidityEnabled}
+                  pool={pool}
+                />
+              )}
+              {bufferBalanceWarning}
+              <VStack align="start" spacing="sm" w="full">
+                {!simulationQuery.isError && (
+                  <PriceImpactAccordion
+                    accordionButtonComponent={
+                      <HStack gap="xs">
+                        <Text color="font.secondary" fontSize="sm" variant="secondary">
+                          {wantsProportional ? 'Max slippage:' : 'Potential losses:'}
+                        </Text>
+                        {isFetching ? (
+                          <Skeleton h="16px" w="40px" />
+                        ) : (
+                          <Text color={priceImpactColor} fontSize="sm" variant="secondary">
+                            {wantsProportional ? fNum('slippage', slippage) : priceImpactLabel}
+                          </Text>
+                        )}
+                      </HStack>
+                    }
+                    accordionPanelComponent={
+                      <PoolActionsPriceImpactDetails
+                        bptAmount={simulationQuery.data?.bptOut.amount}
+                        isAddLiquidity
+                        isLoading={isFetching}
+                        slippage={slippage}
+                        totalUSDValue={totalUSDValue}
+                      />
+                    }
+                    action="add"
+                    avoidPriceImpactAlert={shouldShowUnbalancedError}
+                    cannotCalculatePriceImpact={cannotCalculatePriceImpactError(
+                      priceImpactQuery.error
+                    )}
+                    isDisabled={!wantsProportional && !priceImpactQuery.data}
+                  />
+                )}
+              </VStack>
+              <Grid gap="sm" templateColumns="1fr 1fr" w="full">
+                <GridItem>
+                  <Card minHeight="full" p={['sm', 'ms']} variant="subSection" w="full">
+                    <VStack align="start" gap="sm">
+                      <Text fontSize="sm" fontWeight="500" lineHeight="16px">
+                        Total
+                      </Text>
+                      <Text fontSize="md" fontWeight="700" lineHeight="16px">
+                        {formatFalsyValueAsDash(totalUSDValue, toCurrency, {
+                          showZeroAmountAsDash: true,
+                        })}
+                      </Text>
+                    </VStack>
+                  </Card>
+                </GridItem>
+                <GridItem>
+                  <AddLiquidityPotentialWeeklyYield
+                    totalUsdValue={totalUSDValue}
+                    weeklyYield={calculatePotentialYield(totalUSDValue)}
+                  />
+                </GridItem>
+              </Grid>
+              {showAcceptPoolRisks && <AddLiquidityFormCheckbox />}
+              {!simulationQuery.isError && priceImpactQuery.isError && (
+                <PriceImpactError priceImpactQuery={priceImpactQuery} />
+              )}
+              {simulationQuery.isError && nestedAddLiquidityEnabled && (
+                <UnbalancedNestedAddError error={simulationQuery.error} />
+              )}
+              {simulationQuery.isError && !nestedAddLiquidityEnabled && (
+                <GenericError
+                  customErrorName="Error in query simulation"
+                  error={simulationQuery.error}
+                  skipError={shouldShowUnbalancedError}
+                />
+              )}
+
+              {isConnected ? (
+                <Tooltip label={isDisabled ? disabledReason : ''}>
+                  <Button
+                    isDisabled={isDisabled}
+                    isLoading={isLoading}
+                    onClick={() => !isDisabled && onModalOpen()}
+                    ref={nextBtn}
+                    size="lg"
+                    variant="secondary"
+                    w="full"
+                  >
+                    Next
+                  </Button>
+                </Tooltip>
+              ) : (
+                <ConnectWallet size="lg" variant="primary" w="full" />
+              )}
+            </>
           )}
         </VStack>
       </Card>
-      <AddLiquidityModal
-        finalFocusRef={nextBtn}
-        isOpen={previewModalDisclosure.isOpen}
-        onClose={onModalClose}
-        onOpen={previewModalDisclosure.onOpen}
-      />
+      {!isZapTab && (
+        <AddLiquidityModal
+          finalFocusRef={nextBtn}
+          isOpen={previewModalDisclosure.isOpen}
+          onClose={onModalClose}
+          onOpen={previewModalDisclosure.onOpen}
+        />
+      )}
     </Box>
   )
 }

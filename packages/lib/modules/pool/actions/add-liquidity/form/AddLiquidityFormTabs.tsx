@@ -14,9 +14,10 @@ import ButtonGroup, {
   ButtonGroupOption,
 } from '@repo/lib/shared/components/btns/button-group/ButtonGroup'
 import { bn, fNum } from '@repo/lib/shared/utils/numbers'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { usePool } from '../../../PoolProvider'
 import {
+  hasNoLiquidity,
   requiresProportionalInput,
   requiresProportionalInputReason,
   supportsProportionalAddLiquidityKind,
@@ -34,6 +35,12 @@ import { usePoolTokenPriceWarnings } from '../../../usePoolTokenPriceWarnings'
 import { InfoIcon } from '@repo/lib/shared/components/icons/InfoIcon'
 import { MinimumDepositErrorsAlert } from '../MinimumDepositErrorsAlert'
 import { useStableSurgeMetrics } from '@repo/lib/modules/hooks/stable-surge/useStableSurgeMetrics'
+import { useTokenBalances } from '@repo/lib/modules/tokens/TokenBalancesProvider'
+import { useTokenInputsValidation } from '@repo/lib/modules/tokens/TokenInputsValidationProvider'
+import { isKyberSupportedChain } from '../zap/kyber.api'
+import { useZapWalletCapability } from '../zap/useZapWalletCapability'
+
+export type AddLiquidityTab = 'flexible' | 'proportional' | 'zap'
 
 const MIN_LIQUIDITY_FOR_BALANCED_ADD = 50000
 
@@ -115,27 +122,35 @@ function OutOfRangeWarning() {
 export function AddLiquidityFormTabs({
   totalUSDValue,
   nestedAddLiquidityEnabled,
-  tabIndex,
-  setFlexibleTab,
-  setProportionalTab,
+  activeTab,
+  onTabChange,
   wantsUnbalanced,
 }: {
   totalUSDValue: string
   nestedAddLiquidityEnabled: boolean
-  tabIndex: number
-  setFlexibleTab: () => void
-  setProportionalTab: () => void
-  setUnbalancedTab?: () => void
+  activeTab: AddLiquidityTab
+  onTabChange: (tab: AddLiquidityTab) => void
   wantsUnbalanced?: boolean
 }) {
-  const { clearAmountsIn, isMinimumDepositMet, minimumDepositErrors } = useAddLiquidity()
+  const { clearAmountsIn, isMinimumDepositMet, minimumDepositErrors, tokens, urlTxHash } =
+    useAddLiquidity()
+
   const { isLoading, pool } = usePool()
   const { toCurrency } = useCurrency()
   const { poolIsInRange } = useGetECLPLiquidityProfile()
   const { surging } = useStableSurgeMetrics(pool)
+  const { balances, balanceFor, isBalancesLoading } = useTokenBalances()
+  const { resetValidationErrors } = useTokenInputsValidation()
+  const { isConnected, canExecuteAtomicZap, isLoadingCapabilities } = useZapWalletCapability()
+
+  const hasUserSelectedTabRef = useRef(false)
 
   const isDisabledProportionalTab =
     nestedAddLiquidityEnabled || !supportsProportionalAddLiquidityKind(pool)
+
+  const isKyberAvailable = isKyberSupportedChain(pool.chain)
+  const isEmptyPool = hasNoLiquidity(pool)
+  const isDisabledZapTab = isDisabledProportionalTab || !isKyberAvailable || isEmptyPool
 
   const isBelowMinTvlThreshold =
     isV3Pool(pool) &&
@@ -145,6 +160,14 @@ export function AddLiquidityFormTabs({
   const isOutOfRange = isGyroEPool(pool) && !poolIsInRange
 
   const isDisabledFlexibleTab = requiresProportionalInput(pool) || isBelowMinTvlThreshold || surging
+
+  const hasBalanceForAllTokens =
+    isConnected &&
+    !isBalancesLoading &&
+    !isLoading &&
+    balances.length > 0 &&
+    tokens.length > 0 &&
+    tokens.every(token => bn(balanceFor(token.address)?.formatted || '0').gt(0))
 
   function getFlexibleTabTooltipLabel(): string | undefined {
     if (requiresProportionalInput(pool)) {
@@ -162,27 +185,39 @@ export function AddLiquidityFormTabs({
     return
   }
 
-  function handleTabChanged(option: ButtonGroupOption): void {
-    if (tabIndex.toString() === option.value) return // Avoids handling click in the current tab
-    clearAmountsIn()
+  function getZapTabTooltipLabel(): string | undefined {
+    if (!isKyberAvailable) return 'Zap is not available on this network'
+    if (isEmptyPool) return 'You cannot zap into a pool with no liquidity'
 
-    if (option.value === '0') {
-      setFlexibleTab()
-    } else if (option.value === '1') {
-      setProportionalTab()
+    if (isDisabledProportionalTab) {
+      return (
+        supportsProportionalAddLiquidityReasons(pool) ||
+        'This pool does not support proportional adds required for Zap'
+      )
     }
+
+    return undefined
+  }
+
+  function handleTabChanged(option: ButtonGroupOption): void {
+    const nextTab = option.value as AddLiquidityTab
+    if (activeTab === nextTab) return
+    hasUserSelectedTabRef.current = true
+    clearAmountsIn()
+    resetValidationErrors()
+    onTabChange(nextTab)
   }
 
   const options: ButtonGroupOption[] = [
     {
-      value: '0',
+      value: 'flexible',
       label: 'Flexible',
       dataId: 'add-liquidity-tab-flexible',
       disabled: isDisabledFlexibleTab,
       tabTooltipLabel: getFlexibleTabTooltipLabel(),
     },
     {
-      value: '1',
+      value: 'proportional',
       label: 'Proportional',
       dataId: 'add-liquidity-tab-proportional',
       disabled: isDisabledProportionalTab,
@@ -191,31 +226,60 @@ export function AddLiquidityFormTabs({
           'This pool does not support liquidity to be added proportionally'
         : undefined,
     },
+    {
+      value: 'zap',
+      label: 'Zap',
+      dataId: 'add-liquidity-tab-zap',
+      disabled: isDisabledZapTab,
+      tabTooltipLabel: getZapTabTooltipLabel(),
+    },
   ]
 
+  // Auto-select Proportional or Zap when Flexible is disabled (e.g. <$50k pool), without ever
+  // overriding an explicit manual selection by the user.
   useEffect(() => {
-    if (!isLoading && isDisabledFlexibleTab) {
-      setProportionalTab()
-    }
-  }, [isDisabledFlexibleTab, isLoading, setProportionalTab])
+    if (urlTxHash || isLoading || hasUserSelectedTabRef.current || !isDisabledFlexibleTab) return
 
-  useEffect(() => {
-    if (!isLoading && tabIndex === 2) {
-      setFlexibleTab()
-    }
-  }, [isLoading, tabIndex, setFlexibleTab])
+    const shouldDefaultToZap =
+      !isDisabledZapTab &&
+      canExecuteAtomicZap &&
+      !isLoadingCapabilities &&
+      !isBalancesLoading &&
+      !hasBalanceForAllTokens
 
-  const isProportional = tabIndex === 1
+    if (shouldDefaultToZap) {
+      if (activeTab !== 'zap') onTabChange('zap')
+      return
+    }
+
+    if (activeTab === 'flexible') {
+      onTabChange('proportional')
+    }
+  }, [
+    urlTxHash,
+    isLoading,
+    isDisabledFlexibleTab,
+    isDisabledZapTab,
+    canExecuteAtomicZap,
+    isLoadingCapabilities,
+    isBalancesLoading,
+    hasBalanceForAllTokens,
+    activeTab,
+    onTabChange,
+  ])
+
+  const isProportional = activeTab === 'proportional'
+  const isZap = activeTab === 'zap'
 
   return (
     <VStack alignItems="start" w="full">
-      {!isDisabledProportionalTab && <PoolWeightsInfo />}
+      {!isZap && !isDisabledProportionalTab && <PoolWeightsInfo />}
       <HStack pb="sm" w="full">
         <ButtonGroup
-          currentOption={options[tabIndex]}
+          currentOption={options.find(option => option.value === activeTab)}
           fontSize="md"
           groupId="add-liquidity"
-          minWidth="116px"
+          minWidth="96px"
           onChange={handleTabChanged}
           options={options}
           size="sm"
@@ -247,7 +311,16 @@ export function AddLiquidityFormTabs({
                 </Text>
                 <Text fontSize="sm" variant="secondary">
                   When you enter an amount for one token, the others are automatically adjusted to
-                  maintain the pool's proportional balance.
+                  maintain the pool&apos;s proportional balance.
+                </Text>
+              </Box>
+              <Box>
+                <Text fontSize="sm" fontWeight="bold" mb="xxs">
+                  Zap (Single token)
+                </Text>
+                <Text fontSize="sm" variant="secondary">
+                  Deposit any single token. Swaps are routed through KyberSwap and added
+                  proportionally in one atomic transaction for EIP-5792 / Safe smart wallets.
                 </Text>
               </Box>
             </VStack>
@@ -255,13 +328,17 @@ export function AddLiquidityFormTabs({
         </Popover>
         <Divider w="full" />
       </HStack>
-      {!isMinimumDepositMet && <MinimumDepositErrorsAlert errors={minimumDepositErrors} />}
+      {!isZap && !isMinimumDepositMet && (
+        <MinimumDepositErrorsAlert errors={minimumDepositErrors} />
+      )}
       {isOutOfRange && <OutOfRangeWarning />}
-      <TokenInputsMaybeProportional
-        isProportional={isProportional}
-        totalUSDValue={totalUSDValue}
-        wantsUnbalanced={wantsUnbalanced}
-      />
+      {!isZap && (
+        <TokenInputsMaybeProportional
+          isProportional={isProportional}
+          totalUSDValue={totalUSDValue}
+          wantsUnbalanced={wantsUnbalanced}
+        />
+      )}
     </VStack>
   )
 }

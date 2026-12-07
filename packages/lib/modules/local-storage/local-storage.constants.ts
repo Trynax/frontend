@@ -29,4 +29,7 @@ export const LS_KEYS = {
     AutoRangeConfig: 'poolCreation.autoRangeConfig',
     EclpConfig: 'poolCreation.eclpConfig',
   },
+  Zap: {
+    MaxBatchCalls: 'zap.maxBatchCalls',
+  },
 }
