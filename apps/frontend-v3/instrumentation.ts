@@ -4,7 +4,8 @@ import { logServerEvent } from '@repo/lib/shared/utils/server-log'
 function isIgnoredScannerError(message: string): boolean {
   return (
     message.includes('The Server Reference ID did not match the expected format.') ||
-    message.includes('Failed to find Server Action')
+    message.includes('Failed to find Server Action') ||
+    message.includes('The router state header was sent but could not be parsed.')
   )
 }
 

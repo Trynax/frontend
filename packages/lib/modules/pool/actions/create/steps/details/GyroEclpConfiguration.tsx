@@ -4,7 +4,7 @@ import { usePoolCreationForm } from '../../PoolCreationFormProvider'
 import { useSuggestedGyroEclpConfig } from './useSuggestedGyroEclpConfig'
 import { calculateRotationComponents } from './gyro.helpers'
 import { useEffect, useMemo } from 'react'
-import { MAX_LAMBDA } from '../../constants'
+import { MAX_LAMBDA, MIN_LAMBDA } from '../../constants'
 import { useValidateEclpParams } from './useValidateEclpParams'
 import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
 import { useWatch } from 'react-hook-form'
@@ -20,7 +20,7 @@ import { usePoolSpotPriceWithoutRate } from './usePoolSpotPriceWithoutRate'
 import { useCreatePoolUnwrapRates } from '../../preview/useCreatePoolUnwrapRates'
 
 export function GyroEclpConfiguration() {
-  const { errorMessage } = useValidateEclpParams()
+  const { errorMessage, warningMessage } = useValidateEclpParams()
 
   return (
     <VStack align="start" spacing="xl" w="full">
@@ -28,6 +28,9 @@ export function GyroEclpConfiguration() {
       <EclpParamInputs />
       {errorMessage && (
         <BalAlert content={errorMessage} status="error" title="Invalid E-CLP parameters" />
+      )}
+      {!errorMessage && warningMessage && (
+        <BalAlert content={warningMessage} status="warning" title="Narrow price range" />
       )}
     </VStack>
   )
@@ -83,7 +86,7 @@ function EclpParamInputs() {
     name: ['alpha', 'beta', 'peakPrice', 'lambda'],
   })
 
-  const { rateTokenA, rateTokenB, isRateLoading } = usePoolSpotPriceWithoutRate()
+  const { rateTokenA, rateTokenB, isRateLoading, isRateError } = usePoolSpotPriceWithoutRate()
 
   const parsedTokenRates = useMemo(
     () => [parseRateTo18(rateTokenA), parseRateTo18(rateTokenB)] as const,
@@ -94,16 +97,16 @@ function EclpParamInputs() {
     poolTokens,
     network,
     isGyroEllipticPool(poolType),
-    isRateLoading ? null : parsedTokenRates
+    isRateLoading || isRateError ? null : parsedTokenRates
   )
 
   const { multiplier: marketMultiplier, hasRateAdjustment } = useMemo(() => {
-    if (isRateLoading || !unwrapRates) {
+    if (isRateLoading || isRateError || !unwrapRates) {
       return { multiplier: bn(1), hasRateAdjustment: false }
     }
 
     return calculateMarketRateMultiplier(parsedTokenRates, unwrapRates)
-  }, [isRateLoading, parsedTokenRates, unwrapRates])
+  }, [isRateLoading, isRateError, parsedTokenRates, unwrapRates])
 
   const tokenPricePair = poolTokens
     .map(token => token.data?.symbol)
@@ -143,7 +146,7 @@ function EclpParamInputs() {
       eclpConfigForm.setValue('alpha', suggestedEclpConfig.alpha, { shouldValidate: true })
     },
     validate: (value: number) => {
-      if (value < 0) return 'Lower bound price must be greater than 0'
+      if (value <= 0) return 'Lower bound price must be greater than 0'
 
       if (value >= Number(peakPrice)) {
         return 'Lower bound price must be less than peak price'
@@ -168,7 +171,7 @@ function EclpParamInputs() {
       eclpConfigForm.setValue('peakPrice', suggestedEclpConfig.peakPrice, { shouldValidate: true })
     },
     validate: (value: number) => {
-      if (value < 0) return 'Peak price must be greater than 0'
+      if (value <= 0) return 'Peak price must be greater than 0'
       if (value <= Number(alpha)) return 'Peak price must be greater than lower bound price'
       if (value >= Number(beta)) return 'Peak price must be less than upper bound price'
       return true
@@ -186,7 +189,7 @@ function EclpParamInputs() {
       eclpConfigForm.setValue('beta', suggestedEclpConfig.beta, { shouldValidate: true })
     },
     validate: (value: number) => {
-      if (value < 0) return 'Upper bound price must be greater than 0'
+      if (value <= 0) return 'Upper bound price must be greater than 0'
 
       if (value <= Number(alpha)) {
         return 'Upper bound price must be greater than lower bound price'
@@ -207,7 +210,7 @@ function EclpParamInputs() {
     tooltip: 'The concentration of liquidity around the peak price',
     control: eclpConfigForm.control,
     validate: (value: number) => {
-      if (value <= 0) return 'Stretching factor must be greater than 0'
+      if (value < MIN_LAMBDA) return `Minimum value for stretching factor is ${MIN_LAMBDA}`
       if (value > MAX_LAMBDA) return `Maximum value for stretching factor is ${MAX_LAMBDA}`
       return true
     },

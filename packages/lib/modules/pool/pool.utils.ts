@@ -5,16 +5,19 @@ import type {
 } from '@repo/lib/shared/services/api/graphql-derived-types'
 import { GetPoolQuery } from '@repo/lib/shared/services/api/generated/graphql'
 import type { GqlChain, GqlPoolType } from '@repo/lib/shared/services/api/generated/graphql'
-import {
-  AppChain,
-  GqlChainValues,
-  GqlPoolTypeValues,
-} from '@repo/lib/shared/services/api/graphql-enums'
+import { GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { Numberish, bn, fNum, isBnParseable } from '@repo/lib/shared/utils/numbers'
 import type BigNumber from 'bignumber.js'
-import { cloneDeep, invert } from 'lodash'
+import { cloneDeep } from 'lodash'
 import { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime'
 import { Address, formatUnits, parseUnits } from 'viem'
+import {
+  ChainSlug,
+  chainToSlugMap,
+  getChainSlug,
+  tryGetChainSlug,
+  tryGetSupportedChainSlug,
+} from '../chains/chain-slug.utils'
 import { TokenAmountHumanReadable } from '../tokens/token.types'
 import { ClaimablePool } from './actions/claim/ClaimProvider'
 import {
@@ -28,44 +31,7 @@ import {
 import { Pool } from './pool.types'
 import { isSameAddress } from '@frontier-fi/sdk'
 
-// URL slug for each chain
-export enum ChainSlug {
-  Ethereum = 'ethereum',
-  Arbitrum = 'arbitrum',
-  Polygon = 'polygon',
-  Avalanche = 'avalanche',
-  Base = 'base',
-  Optimisim = 'optimism',
-  Gnosis = 'gnosis',
-  Sepolia = 'sepolia',
-  Mode = 'mode',
-  Fraxtal = 'fraxtal',
-  HyperEVM = 'hyperevm',
-  Plasma = 'plasma',
-  Monad = 'monad',
-}
-
-// Maps app chain ids to URL slug (AppChain is a superset of Frontier API GqlChain)
-export const chainToSlugMap: Partial<Record<AppChain, ChainSlug>> = {
-  [GqlChainValues.Mainnet]: ChainSlug.Ethereum,
-  [GqlChainValues.Arbitrum]: ChainSlug.Arbitrum,
-  [GqlChainValues.Polygon]: ChainSlug.Polygon,
-  [GqlChainValues.Avalanche]: ChainSlug.Avalanche,
-  [GqlChainValues.Base]: ChainSlug.Base,
-  [GqlChainValues.Optimism]: ChainSlug.Optimisim,
-  [GqlChainValues.Gnosis]: ChainSlug.Gnosis,
-  [GqlChainValues.Sepolia]: ChainSlug.Sepolia,
-  [GqlChainValues.Hyperevm]: ChainSlug.HyperEVM,
-  [GqlChainValues.Plasma]: ChainSlug.Plasma,
-  [GqlChainValues.Monad]: ChainSlug.Monad,
-}
-
-export function getChainSlug(chainSlug: ChainSlug): AppChain {
-  const slugToChainMap = invert(chainToSlugMap) as Record<ChainSlug, AppChain>
-  const chain = slugToChainMap[chainSlug]
-  if (!chain) throw new Error(`Chain ${chainSlug} is not a valid chainName`)
-  return chain
-}
+export { ChainSlug, chainToSlugMap, getChainSlug, tryGetChainSlug, tryGetSupportedChainSlug }
 
 function getVariant(_type: GqlPoolType, protocolVersion: number | undefined): PoolVariant {
   if (protocolVersion === 3) return BaseVariant.v3

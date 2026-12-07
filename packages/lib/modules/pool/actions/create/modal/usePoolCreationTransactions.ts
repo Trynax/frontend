@@ -11,6 +11,7 @@ import { useSignPermit2InitializeStep } from '@repo/lib/modules/pool/actions/ini
 import { usePermit2ApprovalSteps } from '@repo/lib/modules/tokens/approvals/permit2/usePermit2ApprovalSteps'
 import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
+import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import { getApprovalAndAddSteps } from '@repo/lib/modules/pool/actions/add-liquidity/useAddLiquiditySteps'
 import { useInitializePoolStep } from './useInitializePoolStep'
 import { CreatePoolInput } from '../types'
@@ -31,7 +32,19 @@ export function usePoolCreationTransactions({
   const { poolType, protocolVersion } = createPoolInput
   const { amountsIn, wethIsEth, chainId } = initPoolInput
   const shouldBatchTransactions = useShouldBatchTransactions()
-  const { shouldUseSignatures } = useUserSettings()
+  const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
+
+  const {
+    isContractWallet,
+    isLoading: isLoadingContractWallet,
+    isError: isContractWalletError,
+  } = useContractWallet(chainId)
+
+  const shouldUseSignatures =
+    shouldBatchTransactions || isContractWallet || isContractWalletError
+      ? false
+      : userShouldUseSignatures
+
   const { isPoolInitialized } = useIsPoolInitialized({ chainId, poolAddress, poolType })
   const createPoolStep = useCreatePoolStep({ createPoolInput, poolAddress, setPoolAddress })
   const chain = getGqlChain(chainId)
@@ -78,7 +91,10 @@ export function usePoolCreationTransactions({
   const steps = [createPoolStep, ...v3Steps]
 
   const isLoadingSteps =
-    isLoadingTokenApprovalSteps || !signPermit2Step || isLoadingPermit2ApprovalSteps
+    isLoadingTokenApprovalSteps ||
+    !signPermit2Step ||
+    isLoadingPermit2ApprovalSteps ||
+    isLoadingContractWallet
 
   const transactionSteps = useTransactionSteps(steps, isLoadingSteps)
   const initPoolTxHash = transactionSteps.lastTransaction?.result?.data?.transactionHash

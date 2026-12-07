@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Address } from 'viem'
+import { Address, isHash } from 'viem'
 import { useRecentTransactions } from '../../transactions/RecentTransactionsProvider'
 import { TransactionLabels } from '@repo/lib/modules/transactions/transaction-steps/lib'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
@@ -21,7 +21,7 @@ export function useOnTransactionSubmission({
 
   // on successful submission to chain, add tx to cache
   useEffect(() => {
-    if (hash) {
+    if (hash && isHash(hash)) {
       addTrackedTransaction({
         hash,
         type: 'standard',

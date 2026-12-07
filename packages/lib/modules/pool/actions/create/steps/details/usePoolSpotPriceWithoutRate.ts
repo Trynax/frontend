@@ -24,30 +24,53 @@ export function usePoolSpotPriceWithoutRate() {
   const priceTokenA = tokenA?.usdPrice || priceFor(tokenA?.address || '', network)
   const priceTokenB = tokenB?.usdPrice || priceFor(tokenB?.address || '', network)
 
-  const { rate: rawRateTokenA, isRatePending: isRateAPending } = useRateProvider(
-    tokenA?.rateProvider,
-    network
-  )
+  const {
+    rate: rawRateTokenA,
+    isRatePending: isRateAPending,
+    isRateError: isRateAError,
+  } = useRateProvider(tokenA?.rateProvider, network)
 
-  const { rate: rawRateTokenB, isRatePending: isRateBPending } = useRateProvider(
-    tokenB?.rateProvider,
-    network
-  )
+  const {
+    rate: rawRateTokenB,
+    isRatePending: isRateBPending,
+    isRateError: isRateBError,
+  } = useRateProvider(tokenB?.rateProvider, network)
 
   // Rate is loading if a token has a rate provider and the rate hasn't loaded yet
-  const hasRateProviderA = tokenA?.rateProvider && tokenA.rateProvider !== zeroAddress
-  const hasRateProviderB = tokenB?.rateProvider && tokenB.rateProvider !== zeroAddress
+  const hasRateProviderA = Boolean(tokenA?.rateProvider && tokenA.rateProvider !== zeroAddress)
+  const hasRateProviderB = Boolean(tokenB?.rateProvider && tokenB.rateProvider !== zeroAddress)
   const isRateLoading = (hasRateProviderA && isRateAPending) || (hasRateProviderB && isRateBPending)
 
+  // If a configured rate provider fails or returns 0, never silently fall back to rate = 1
+  const isRateError =
+    (hasRateProviderA &&
+      !isRateAPending &&
+      (isRateAError || !rawRateTokenA || rawRateTokenA <= 0n)) ||
+    (hasRateProviderB && !isRateBPending && (isRateBError || !rawRateTokenB || rawRateTokenB <= 0n))
+
   // if token has no rate provider, the rate is simply '1'
-  const rateTokenA = rawRateTokenA ? formatUnits(rawRateTokenA, 18) : '1'
-  const rateTokenB = rawRateTokenB ? formatUnits(rawRateTokenB, 18) : '1'
+  const rateTokenABigInt = rawRateTokenA && rawRateTokenA > 0n ? rawRateTokenA : 10n ** 18n
+  const rateTokenBBigInt = rawRateTokenB && rawRateTokenB > 0n ? rawRateTokenB : 10n ** 18n
+  const rateTokenA = rawRateTokenA && rawRateTokenA > 0n ? formatUnits(rawRateTokenA, 18) : '1'
+  const rateTokenB = rawRateTokenB && rawRateTokenB > 0n ? formatUnits(rawRateTokenB, 18) : '1'
 
   // always scale wrapped token usd price to underlying token usd price
   const adjustedPriceTokenA = bn(isBnParseable(priceTokenA) ? priceTokenA : 0).div(rateTokenA)
   const adjustedPriceTokenB = bn(isBnParseable(priceTokenB) ? priceTokenB : 0).div(rateTokenB)
 
-  const spotPriceWithoutRate = adjustedPriceTokenA.div(adjustedPriceTokenB)
+  const spotPriceWithoutRate = isRateError
+    ? bn(0).div(0)
+    : adjustedPriceTokenA.div(adjustedPriceTokenB)
 
-  return { spotPriceWithoutRate, rateTokenA, rateTokenB, isRateLoading }
+  return {
+    spotPriceWithoutRate,
+    rateTokenA,
+    rateTokenB,
+    rateTokenABigInt,
+    rateTokenBBigInt,
+    priceTokenA,
+    priceTokenB,
+    isRateLoading,
+    isRateError,
+  }
 }

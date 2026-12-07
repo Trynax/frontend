@@ -4,6 +4,7 @@ import { zeroAddress } from 'viem'
 import { PERCENTAGE_DECIMALS, DEFAULT_DECIMALS } from '../constants'
 import { getNetworkConfig, getGqlChain, isDev } from '@repo/lib/config/app.config'
 import { parseAmount } from '@repo/lib/shared/utils/numbers'
+import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { CreatePoolInput } from '../types'
 import { calculateRotationComponents } from '../steps/details/gyro.helpers'
 import { getDefaultPaysYieldFees } from '../helpers'
@@ -52,7 +53,7 @@ export function useCreatePoolInput(chainId: number): CreatePoolInput {
     poolHooksContract: poolHooksContract ? poolHooksContract : zeroAddress,
     disableUnbalancedLiquidity,
     tokens: poolTokens.map(({ address, rateProvider, paysYieldFees, data }) => {
-      const tokenAddress = address === nativeAsset ? wNativeAsset : address
+      const tokenAddress = isSameAddress(address, nativeAsset) ? wNativeAsset : address
       if (!tokenAddress) throw new Error('token address missing for pool creation')
       const resolvedRateProvider = rateProvider ? rateProvider : zeroAddress
       return {

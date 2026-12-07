@@ -4,7 +4,7 @@ import { dirname, resolve } from 'path'
 import { Instance, Server } from 'prool'
 import { fileURLToPath } from 'url'
 
-import { ANVIL_NETWORKS, getForkUrl } from './anvil-setup'
+import { ANVIL_NETWORKS, getForkUrl, resolveForkBlockNumber } from './anvil-setup'
 import { activeTestChains } from './testWagmiConfig'
 
 const PINNED_ANVIL_VERSION = '1.9.0'
@@ -70,13 +70,20 @@ export async function setup() {
 
   const promises = []
 
-  for (const chain of activeTestChains) {
-    const forkUrl = getForkUrl(chain.id, false)
+  const forkConfigs = await Promise.all(
+    activeTestChains.map(async chain => {
+      const forkUrl = getForkUrl(chain.id, false)
+      const forkBlockNumber = await resolveForkBlockNumber(forkUrl, ANVIL_NETWORKS[chain.id])
 
+      return { chain, forkUrl, forkBlockNumber }
+    })
+  )
+
+  for (const { chain, forkUrl, forkBlockNumber } of forkConfigs) {
     console.log('Starting proxy ', {
       port: chain.port,
       forkUrl,
-      forkBlockNumber: ANVIL_NETWORKS[chain.id].forkBlockNumber,
+      forkBlockNumber,
     })
 
     const server = Server.create({
@@ -85,7 +92,7 @@ export async function setup() {
       instance: Instance.anvil({
         chainId: chain.id,
         forkUrl,
-        forkBlockNumber: ANVIL_NETWORKS[chain.id].forkBlockNumber,
+        forkBlockNumber,
         mnemonic: 'have doctor foam invite bottom elevator cream bulb pigeon holiday razor castle',
         // viem only re-checks a receipt when the block number changes, and anvil can report a new
         // block number before its receipt is queryable. With automine alone no later block arrives,

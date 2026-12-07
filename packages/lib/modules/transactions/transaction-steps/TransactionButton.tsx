@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { ReactNode, useEffect } from 'react'
 import {
   ManagedErc20TransactionInput,
   useManagedErc20Transaction,
@@ -13,7 +13,7 @@ import {
   ManagedTransactionInput,
   useManagedTransaction,
 } from '../../web3/contracts/useManagedTransaction'
-import { TransactionStepButton } from './TransactionStepButton'
+import { TransactionRecoveryAction, TransactionStepButton } from './TransactionStepButton'
 
 export function ManagedTransactionButton({
   id,
@@ -23,22 +23,51 @@ export function ManagedTransactionButton({
 
   useEffect(() => {
     params.onTransactionChange(transaction)
-  }, [id, transaction.execution.status, transaction.simulation.status, transaction.result.status])
+  }, [
+    id,
+    transaction.execution.status,
+    transaction.execution.error,
+    transaction.simulation.status,
+    transaction.result.status,
+    transaction.safeTxError,
+    transaction.isPendingExternalConfirmation,
+  ])
 
   return <TransactionStepButton step={{ labels: params.labels, ...transaction }} />
 }
 
 export function ManagedSendTransactionButton({
   id,
+  renderError,
+  recoveryAction,
   ...params
-}: { id: string } & ManagedSendTransactionInput) {
+}: {
+  id: string
+  renderError?: (error: Error) => ReactNode
+  recoveryAction?: TransactionRecoveryAction
+} & ManagedSendTransactionInput) {
   const transaction = useManagedSendTransaction(params)
 
   useEffect(() => {
     params.onTransactionChange(transaction)
-  }, [id, transaction.execution.status, transaction.simulation.status, transaction.result.status])
+  }, [
+    id,
+    transaction.execution.status,
+    transaction.execution.error,
+    transaction.simulation.status,
+    transaction.simulation.error,
+    transaction.result.status,
+    transaction.safeTxError,
+    transaction.isPendingExternalConfirmation,
+  ])
 
-  return <TransactionStepButton step={{ labels: params.labels, ...transaction }} />
+  return (
+    <TransactionStepButton
+      recoveryAction={recoveryAction}
+      renderError={renderError}
+      step={{ labels: params.labels, ...transaction }}
+    />
+  )
 }
 
 export function ManagedErc20TransactionButton({
@@ -49,7 +78,15 @@ export function ManagedErc20TransactionButton({
 
   useEffect(() => {
     params.onTransactionChange(transaction)
-  }, [id, transaction.execution.status, transaction.simulation.status, transaction.result.status])
+  }, [
+    id,
+    transaction.execution.status,
+    transaction.execution.error,
+    transaction.simulation.status,
+    transaction.result.status,
+    transaction.safeTxError,
+    transaction.isPendingExternalConfirmation,
+  ])
 
   return (
     <TransactionStepButton

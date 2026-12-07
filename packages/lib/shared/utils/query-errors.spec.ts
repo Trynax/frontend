@@ -30,6 +30,22 @@ describe('shouldIgnore', () => {
       )
     ).toBe(true)
 
+    expect(
+      shouldIgnore(
+        'UnknownRpcError: Not connected to Ethereum network',
+        'at d (chunk-123.js:1:42)',
+        ['capabilities', { account: '0x1234' }]
+      )
+    ).toBe(true)
+
+    expect(
+      shouldIgnore(
+        'UnknownRpcError: Not connected to Ethereum network',
+        'at d (chunk-123.js:1:42)',
+        ['readContract']
+      )
+    ).toBe(false)
+
     expect(shouldIgnore('Cannot redefine property: ethereum')).toBe(true)
 
     expect(shouldIgnore('ResizeObserver loop completed with undelivered notifications.')).toBe(true)

@@ -81,7 +81,7 @@ export function useManagedErc20Transaction({
 
   const writeQuery = useWriteContract()
 
-  const { txHash, isSafeTxLoading } = useTxHash({
+  const { txHash, isSafeTxLoading, safeTxError, isPendingExternalConfirmation } = useTxHash({
     chainId,
     wagmiTxHash: writeQuery.data,
   })
@@ -102,6 +102,8 @@ export function useManagedErc20Transaction({
     execution: writeQuery as TransactionExecution,
     result: transactionStatusQuery,
     isSafeTxLoading,
+    safeTxError,
+    isPendingExternalConfirmation,
   }
 
   // on successful submission to chain, add tx to cache

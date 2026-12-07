@@ -6,6 +6,8 @@ import {
 } from '@repo/lib/shared/services/api/graphql-enums'
 import { usePoolCreationForm } from '../PoolCreationFormProvider'
 import { getGqlPoolType, isWeightedPool } from '../helpers'
+import { isSameAddress } from '@repo/lib/shared/utils/addresses'
+import { bn, isBnParseable } from '@repo/lib/shared/utils/numbers'
 import { useWatch } from 'react-hook-form'
 import { isCowPool } from '../helpers'
 
@@ -47,11 +49,17 @@ export function useCheckForSimilarPools() {
 
     if (!sameTokens) return false
 
-    const sameWeights = similarPool.poolTokens.every(
-      token =>
-        poolTokens.find(poolToken => poolToken.address === token.address)?.weight ===
-        (Number(token.weight) * 100).toString()
-    )
+    const sameWeights = similarPool.poolTokens.every(token => {
+      const matchedToken = poolTokens.find(poolToken =>
+        isSameAddress(poolToken.address, token.address)
+      )
+
+      if (!matchedToken || !isBnParseable(matchedToken.weight) || !isBnParseable(token.weight)) {
+        return false
+      }
+
+      return bn(matchedToken.weight).eq(bn(token.weight!).times(100))
+    })
 
     if (isWeightedPool(poolType) && !sameWeights) return false
 

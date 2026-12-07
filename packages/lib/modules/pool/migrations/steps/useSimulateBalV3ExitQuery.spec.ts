@@ -1,4 +1,10 @@
-import { compositeLiquidityRouterAbi_V3, routerAbi_V3, Slippage } from '@frontier-fi/sdk'
+import {
+  compositeLiquidityRouterAbi_V3,
+  routerAbi_V3,
+  Slippage,
+  vaultAdminAbi_V3,
+  vaultExtensionAbi_V3,
+} from '@frontier-fi/sdk'
 import {
   ManagedResult,
   TransactionStep,
@@ -44,6 +50,7 @@ const {
   useSdkWalletClientMock,
   useTokenApprovalStepsMock,
   managedSendButtonOnChangeRef,
+  managedTxButtonOnChangeRef,
 } = vi.hoisted(() => ({
   usePublicClientMock: vi.fn(),
   useUserAccountMock: vi.fn(),
@@ -53,6 +60,9 @@ const {
   useSdkWalletClientMock: vi.fn(),
   useTokenApprovalStepsMock: vi.fn(),
   managedSendButtonOnChangeRef: {
+    current: undefined as ((tx: ManagedResult) => void) | undefined,
+  },
+  managedTxButtonOnChangeRef: {
     current: undefined as ((tx: ManagedResult) => void) | undefined,
   },
 }))
@@ -143,6 +153,13 @@ vi.mock(
           { type: 'button', 'data-testid': props.id },
           'Remove liquidity'
         )
+      },
+      ManagedTransactionButton: (props: {
+        id: string
+        onTransactionChange: (tx: ManagedResult) => void
+      }) => {
+        managedTxButtonOnChangeRef.current = props.onTransactionChange
+        return createElement('button', { type: 'button', 'data-testid': props.id }, 'Unstake gauge')
       },
     }
   }
@@ -318,14 +335,31 @@ function makeTransferLog(tokenAddress: Address, from: Address, to: Address, valu
 }
 
 describe('resolveBalV3ExitMode & getBalV3UnwrapWrapped', () => {
-  it('resolves recovery when isPaused is true even if tokens have unwrapOnExit: true', () => {
+  it('resolves recovery when isPaused, isInRecoveryMode, or isVaultPaused is true even if tokens have unwrapOnExit: true', () => {
     const pausedWithUnwrap: SourceBalV3PoolInfo = {
       ...SURGE_TETH_WSTETH,
       isPaused: true,
     }
 
+    const recoveryOnlyWithUnwrap: SourceBalV3PoolInfo = {
+      ...SURGE_TETH_WSTETH,
+      isPaused: false,
+      isInRecoveryMode: true,
+    }
+
+    const vaultPausedPoolWithUnwrap: SourceBalV3PoolInfo = {
+      ...SURGE_TETH_WSTETH,
+      isPaused: false,
+      isInRecoveryMode: false,
+      isVaultPaused: true,
+    }
+
     expect(resolveBalV3ExitMode(PAUSED_AAVE_GHO_USDT_USDC)).toBe('recovery')
     expect(resolveBalV3ExitMode(pausedWithUnwrap)).toBe('recovery')
+    expect(resolveBalV3ExitMode(recoveryOnlyWithUnwrap)).toBe('recovery')
+    expect(resolveBalV3ExitMode(vaultPausedPoolWithUnwrap)).toBe('recovery')
+    expect(resolveBalV3ExitMode(SURGE_TETH_WSTETH, true)).toBe('recovery')
+    expect(resolveBalV3ExitMode(RETH_WAETHWETH_FAST_PATH, true)).toBe('recovery')
   })
 
   it('resolves erc4626Unwrap with unwrapWrapped = [true, false] for Surge tETH-Lido wstETH (never unwraps tETH)', () => {
@@ -624,6 +658,160 @@ describe('useSimulateBalV3ExitQuery', () => {
 
     expect(resolveBalV3ExitMode(monadPausedPool)).toBe('recovery')
     expect(BALANCER_V3_CONTRACTS[143].router).toBe('0x9dA18982a33FD0c7051B19F0d7C76F2d5E7e017c')
+  })
+
+  it('simulates queryRemoveLiquidityRecovery when isInRecoveryMode or isVaultPaused is true on oldPool even if isPaused is false', async () => {
+    const exactBptAmountIn = 5_000_000_000_000_000_000n
+    const simulatedAmounts = [1_500_000_000_000_000_000n, 2_000_000_000_000_000_000n]
+
+    const vaultPausedPool: SourceBalV3PoolInfo = {
+      ...SURGE_TETH_WSTETH,
+      isPaused: false,
+      isInRecoveryMode: false,
+      isVaultPaused: true,
+    }
+
+    simulateContractMock.mockResolvedValueOnce({
+      result: simulatedAmounts,
+    })
+
+    const { result } = testHook(() =>
+      useSimulateBalV3ExitQuery({
+        oldPool: vaultPausedPool,
+        exactBptAmountIn,
+        slippage: '0.5',
+        enabled: true,
+      })
+    )
+
+    await waitFor(() => expect(result.current.rawAmountsOut).toEqual(simulatedAmounts))
+
+    expect(simulateContractMock).toHaveBeenCalledWith({
+      address: BALANCER_V3_CONTRACTS[1].router,
+      abi: routerAbi_V3,
+      functionName: 'queryRemoveLiquidityRecovery',
+      args: [vaultPausedPool.id, exactBptAmountIn],
+      account: zeroAddress,
+    })
+
+    expect(result.current.exitMode).toBe('recovery')
+    expect(result.current.targetRouter).toBe(BALANCER_V3_CONTRACTS[1].router)
+    expect(result.current.unwrapWrapped).toEqual([false, false])
+
+    expect(result.current.outputTokens.map(t => t.address)).toEqual([
+      SURGE_TETH_WSTETH.tokens[0]!.address,
+      SURGE_TETH_WSTETH.tokens[1]!.address,
+    ])
+  })
+
+  it('switches to recovery mode via live on-chain isVaultPaused() read when hydrated flags are false', async () => {
+    const exactBptAmountIn = 3_000_000_000_000_000_000n
+    const simulatedAmounts = [1_200_000_000_000_000_000n, 1_800_000_000_000_000_000n]
+
+    const readContractMock = vi.fn().mockImplementation(async ({ functionName }) => {
+      if (functionName === 'isVaultPaused') return true
+      return false
+    })
+
+    usePublicClientMock.mockReturnValue({
+      readContract: readContractMock,
+      simulateContract: simulateContractMock,
+    })
+
+    simulateContractMock.mockResolvedValueOnce({
+      result: simulatedAmounts,
+    })
+
+    const { result } = testHook(() =>
+      useSimulateBalV3ExitQuery({
+        oldPool: SURGE_TETH_WSTETH,
+        exactBptAmountIn,
+        slippage: '0.5',
+        enabled: true,
+      })
+    )
+
+    await waitFor(() => expect(result.current.rawAmountsOut).toEqual(simulatedAmounts))
+
+    expect(readContractMock).toHaveBeenCalledWith({
+      address: BALANCER_V3_CONTRACTS[1].vault,
+      abi: vaultAdminAbi_V3,
+      functionName: 'isVaultPaused',
+    })
+
+    expect(readContractMock).toHaveBeenCalledWith({
+      address: BALANCER_V3_CONTRACTS[1].vault,
+      abi: vaultExtensionAbi_V3,
+      functionName: 'isPoolPaused',
+      args: [SURGE_TETH_WSTETH.id],
+    })
+
+    expect(readContractMock).toHaveBeenCalledWith({
+      address: BALANCER_V3_CONTRACTS[1].vault,
+      abi: vaultExtensionAbi_V3,
+      functionName: 'isPoolInRecoveryMode',
+      args: [SURGE_TETH_WSTETH.id],
+    })
+
+    expect(simulateContractMock).toHaveBeenCalledTimes(1)
+
+    expect(simulateContractMock).toHaveBeenCalledWith({
+      address: BALANCER_V3_CONTRACTS[1].router,
+      abi: routerAbi_V3,
+      functionName: 'queryRemoveLiquidityRecovery',
+      args: [SURGE_TETH_WSTETH.id, exactBptAmountIn],
+      account: zeroAddress,
+    })
+
+    expect(result.current.exitMode).toBe('recovery')
+    expect(result.current.targetRouter).toBe(BALANCER_V3_CONTRACTS[1].router)
+    expect(result.current.unwrapWrapped).toEqual([false, false])
+
+    expect(result.current.outputTokens.map(t => t.address)).toEqual([
+      SURGE_TETH_WSTETH.tokens[0]!.address,
+      SURGE_TETH_WSTETH.tokens[1]!.address,
+    ])
+  })
+
+  it('switches to recovery mode via live on-chain isPoolInRecoveryMode() read when hydrated flags are false', async () => {
+    const exactBptAmountIn = 2_000_000_000_000_000_000n
+    const simulatedAmounts = [900_000_000_000_000_000n, 1_100_000_000_000_000_000n]
+
+    const readContractMock = vi.fn().mockImplementation(async ({ functionName }) => {
+      if (functionName === 'isPoolInRecoveryMode') return true
+      return false
+    })
+
+    usePublicClientMock.mockReturnValue({
+      readContract: readContractMock,
+      simulateContract: simulateContractMock,
+    })
+
+    simulateContractMock.mockResolvedValueOnce({
+      result: simulatedAmounts,
+    })
+
+    const { result } = testHook(() =>
+      useSimulateBalV3ExitQuery({
+        oldPool: RETH_WAETHWETH_FAST_PATH,
+        exactBptAmountIn,
+        slippage: '0.5',
+        enabled: true,
+      })
+    )
+
+    await waitFor(() => expect(result.current.rawAmountsOut).toEqual(simulatedAmounts))
+
+    expect(simulateContractMock).toHaveBeenCalledWith({
+      address: BALANCER_V3_CONTRACTS[1].router,
+      abi: routerAbi_V3,
+      functionName: 'queryRemoveLiquidityRecovery',
+      args: [RETH_WAETHWETH_FAST_PATH.id, exactBptAmountIn],
+      account: zeroAddress,
+    })
+
+    expect(result.current.exitMode).toBe('recovery')
+    expect(result.current.targetRouter).toBe(BALANCER_V3_CONTRACTS[1].router)
   })
 
   it('does not simulate when exactBptAmountIn is 0n or enabled is false', () => {
@@ -1275,5 +1463,82 @@ describe('useUnstakeBalV3GaugeStep & useBalV3BptAuthStep', () => {
     expect(result.current.isComplete).toBe(true)
     expect(result.current.step.isComplete()).toBe(true)
     expect(result.current.receivedTokens).toHaveLength(2)
+
+    // Calling step.onSuccess (as useTransactionSteps does) must not double-refetch
+    await act(async () => {
+      await result.current.step.onSuccess?.()
+    })
+
+    expect(refetchBalances).toHaveBeenCalledTimes(1)
+
+    // Switching wallets must immediately clear completion, receivedTokens, and txHash
+    useUserAccountMock.mockReturnValue({
+      userAddress: OTHER_ADDRESS,
+      isConnected: true,
+      chain: { id: 1 },
+    })
+
+    rerender({ exactBptAmountIn: 5_000n })
+
+    expect(result.current.isComplete).toBe(false)
+    expect(result.current.step.isComplete()).toBe(false)
+    expect(result.current.receivedTokens).toEqual([])
+    expect(result.current.txHash).toBeUndefined()
+  })
+
+  it('deduplicates refetchBalances and resets completion on wallet switch in useUnstakeBalV3GaugeStep', async () => {
+    managedTxButtonOnChangeRef.current = undefined
+    const refetchBalances = vi.fn()
+
+    const { result, rerender } = testHook(
+      ({ staked }: { staked: bigint }) =>
+        useUnstakeBalV3GaugeStep({
+          oldPool: RETH_WAETHWETH_FAST_PATH,
+          currentStakedBalance: staked,
+          refetchBalances,
+        }),
+      { initialProps: { staked: 500n } }
+    )
+
+    render(createElement('div', null, result.current.step.renderAction()))
+    expect(managedTxButtonOnChangeRef.current).toBeDefined()
+
+    const txHash = ('0x' + '88'.repeat(32)) as `0x${string}`
+
+    act(() => {
+      managedTxButtonOnChangeRef.current?.({
+        chainId: 1,
+        simulation: { isLoading: false, isPending: false, isError: false },
+        execution: { isPending: false, isError: false, data: txHash },
+        result: {
+          isLoading: false,
+          isError: false,
+          isSuccess: true,
+          data: { transactionHash: txHash },
+        },
+        isSafeTxLoading: false,
+      } as unknown as ManagedResult)
+    })
+
+    await waitFor(() => expect(result.current.isComplete).toBe(true))
+    expect(refetchBalances).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await result.current.step.onSuccess?.()
+    })
+
+    expect(refetchBalances).toHaveBeenCalledTimes(1)
+
+    // Switch active wallet while Wallet B still has staked balance -> must not be skipped
+    useUserAccountMock.mockReturnValue({
+      userAddress: OTHER_ADDRESS,
+      isConnected: true,
+      chain: { id: 1 },
+    })
+
+    rerender({ staked: 500n })
+
+    expect(result.current.isComplete).toBe(false)
+    expect(result.current.step.isComplete()).toBe(false)
   })
 })

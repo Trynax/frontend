@@ -1,4 +1,4 @@
-import { Hex } from 'viem'
+import { Hex, isHash } from 'viem'
 import { useUserAccount } from './UserAccountProvider'
 import { useSafeTxQuery } from '../transactions/transaction-steps/safe/useSafeTxQuery'
 import { useWalletConnectMetadata } from './wallet-connect/useWalletConnectMetadata'
@@ -37,14 +37,25 @@ export function useTxHash({ wagmiTxHash }: Props) {
   */
   const isSafeApp = useIsSafeApp()
 
-  const { isLoading: isSafeTxLoading, data: safeTxHash } = useSafeTxQuery({
+  const {
+    isLoading: isSafeTxLoading,
+    data: safeTxHash,
+    error: safeTxError,
+  } = useSafeTxQuery({
     enabled: isSafeApp,
     wagmiTxHash,
   })
 
-  const txHash = isSafeApp ? safeTxHash : wagmiTxHash
+  const hasValidHash = Boolean(wagmiTxHash && isHash(wagmiTxHash))
+  const isPendingExternalConfirmation = !isSafeApp && Boolean(wagmiTxHash) && !hasValidHash
+  const txHash = isSafeApp ? safeTxHash : hasValidHash ? wagmiTxHash : undefined
 
-  return { txHash, isSafeTxLoading }
+  return {
+    txHash,
+    isSafeTxLoading,
+    safeTxError: isSafeApp ? safeTxError : null,
+    isPendingExternalConfirmation,
+  }
 }
 
 export function useSafeAppLink() {

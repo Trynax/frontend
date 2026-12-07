@@ -14,10 +14,11 @@ import {
   getBalV3PromptDismissKey,
   isMigratePoolPath,
   isPoolActionPath,
+  isRecoveryExitMigration,
   SEVEN_DAYS_IN_MS,
 } from './BalV3MigrationPromptModal'
 import { MigrationsOverviewPage } from './MigrationsOverviewPage'
-import { PoolMigration } from './getPoolMigrations'
+import { PoolMigration, SourceBalV3PoolInfo } from './getPoolMigrations'
 import { MigratableBalV3Position } from './useBalV3MigratablePositions'
 
 const { pushMock, usePathnameMock, useUserAccountMock, usePoolMigrationsMock, useQueryMock } =
@@ -245,7 +246,7 @@ describe('BalV3MigrationPromptModal', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`)
+        screen.getByText(`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`)
       ).toBeInTheDocument()
     })
 
@@ -281,7 +282,7 @@ describe('BalV3MigrationPromptModal', () => {
     const { rerender } = renderModal()
 
     expect(
-      screen.queryByText(`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`)
+      screen.queryByText(`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`)
     ).not.toBeInTheDocument()
 
     useUserAccountMock.mockReturnValue({
@@ -303,7 +304,7 @@ describe('BalV3MigrationPromptModal', () => {
     )
 
     expect(
-      screen.queryByText(`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`)
+      screen.queryByText(`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`)
     ).not.toBeInTheDocument()
   })
 
@@ -318,7 +319,7 @@ describe('BalV3MigrationPromptModal', () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByText(`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`)
+        screen.queryByText(`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`)
       ).not.toBeInTheDocument()
     })
 
@@ -333,7 +334,7 @@ describe('BalV3MigrationPromptModal', () => {
     renderModal()
 
     expect(
-      screen.queryByText(`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`)
+      screen.queryByText(`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`)
     ).not.toBeInTheDocument()
 
     // Switching to Wallet B should still open for Wallet B
@@ -346,7 +347,7 @@ describe('BalV3MigrationPromptModal', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`)
+        screen.getByText(`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`)
       ).toBeInTheDocument()
     })
 
@@ -374,7 +375,7 @@ describe('BalV3MigrationPromptModal', () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByText(`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`)
+        screen.queryByText(`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`)
       ).not.toBeInTheDocument()
     })
 
@@ -384,7 +385,7 @@ describe('BalV3MigrationPromptModal', () => {
     renderModal()
 
     expect(
-      screen.queryByText(`Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`)
+      screen.queryByText(`Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`)
     ).not.toBeInTheDocument()
   })
 
@@ -430,7 +431,7 @@ describe('BalV3MigrationPromptModal', () => {
   })
 
   describe('on pool action routes', () => {
-    const promptTitle = `Migrate Balancer V3 positions to ${PROJECT_CONFIG.projectName}`
+    const promptTitle = `Migrate Balancer positions to ${PROJECT_CONFIG.projectName}`
     const targetPoolPath = `/pools/ethereum/v3/${MAINNET_MIGRATION.new.id}`
 
     function rerenderModal(rerender: ReturnType<typeof renderModal>['rerender']) {
@@ -571,7 +572,7 @@ describe('MigrationsOverviewPage', () => {
     })
   })
 
-  it('always displays the full supported pools table without an accordion toggle', () => {
+  it('always displays the full supported pools table without an accordion toggle and links sources to block explorers', () => {
     render(
       <ChakraProvider>
         <MigrationsOverviewPage />
@@ -579,11 +580,11 @@ describe('MigrationsOverviewPage', () => {
     )
 
     expect(
-      screen.getByRole('heading', { name: /All supported Balancer V3 pools/i })
+      screen.getByRole('heading', { name: /All supported Balancer pools/i })
     ).toBeInTheDocument()
 
     expect(
-      screen.queryByRole('button', { name: /All supported Balancer V3 pools/i })
+      screen.queryByRole('button', { name: /All supported Balancer pools/i })
     ).not.toBeInTheDocument()
 
     expect(screen.getByText('rETH-waEthWETH')).toBeInTheDocument()
@@ -595,7 +596,7 @@ describe('MigrationsOverviewPage', () => {
 
     expect(mainnetSourceLink).toHaveAttribute(
       'href',
-      `https://balancer.fi/pools/ethereum/v3/${MAINNET_MIGRATION.old.id}`
+      `https://etherscan.io/address/${MAINNET_MIGRATION.old.id}`
     )
 
     expect(mainnetSourceLink).toHaveAttribute('target', '_blank')
@@ -604,7 +605,7 @@ describe('MigrationsOverviewPage', () => {
 
     expect(baseSourceLink).toHaveAttribute(
       'href',
-      `https://balancer.fi/pools/base/v3/${BASE_MIGRATION.old.id}`
+      `https://basescan.org/address/${BASE_MIGRATION.old.id}`
     )
 
     expect(baseSourceLink).toHaveAttribute('target', '_blank')
@@ -625,5 +626,102 @@ describe('MigrationsOverviewPage', () => {
     expect(screen.getByText('Frontier Base rETH-waBasWETH')).toBeInTheDocument()
     expect(screen.queryByText(/\(0x1ea5/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/\(0xb7b8/i)).not.toBeInTheDocument()
+  })
+
+  it('displays V2 badge and Recovery exit badge for Balancer V2 recovery-mode positions', () => {
+    const v2Migration: PoolMigration = {
+      old: {
+        protocol: 2,
+        chainId: 1,
+        id: '0x3de27efa2f1aa663ae5d458857e731c129069f29',
+        poolId: '0x3de27efa2f1aa663ae5d458857e731c129069f29000200000000000000000588',
+        name: 'Balancer 20wstETH-80AAVE',
+        symbol: '20wstETH-80AAVE',
+        type: 'WEIGHTED',
+        v2PoolKind: 'standard',
+        vaultAssets: [
+          '0x7fc66500c84a76ad7e9c93437bfc5ac33e2ddae9',
+          '0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0',
+        ],
+        aaveStakeToken: '0x9eda81c21c273a82be9bbc19b6a6182212068101',
+        isPaused: false,
+        isInRecoveryMode: true,
+        tokens: [],
+      },
+      new: {
+        protocol: 3,
+        chainId: 1,
+        id: '0x9f1e29bb3148a3474a57a2900f155a9bb426ff0a',
+        name: 'Frontier 20wstETH-80AAVE',
+        symbol: '0xFF-20wstETH-80AAVE',
+      },
+    }
+
+    useUserAccountMock.mockReturnValue({
+      isConnected: true,
+      userAddress: WALLET_A,
+    })
+
+    usePoolMigrationsMock.mockReturnValue({
+      poolMigrations: [v2Migration],
+      migratablePositions: [
+        {
+          migration: v2Migration,
+          walletBptBalance: 0n,
+          stakedBptBalance: 10_000_000_000_000_000_000n,
+          totalBptBalance: 10_000_000_000_000_000_000n,
+          estimatedUsdValue: 2500,
+        },
+      ],
+      hasMigratablePositions: true,
+      isLoading: false,
+      refetch: vi.fn(),
+    })
+
+    render(
+      <ChakraProvider>
+        <MigrationsOverviewPage />
+      </ChakraProvider>
+    )
+
+    expect(screen.getAllByText('V2').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Recovery exit').length).toBeGreaterThan(0)
+
+    const sourceLink = screen.getByRole('link', { name: '20wstETH-80AAVE' })
+
+    expect(sourceLink).toHaveAttribute('href', `https://etherscan.io/address/${v2Migration.old.id}`)
+  })
+
+  it('treats V3 migrations as recovery exits when isPaused, isInRecoveryMode, or isVaultPaused is true', () => {
+    const baseOld: SourceBalV3PoolInfo = {
+      protocol: 3,
+      chainId: 1,
+      id: '0x1ea5870f7c037930ce1d5d8d9317c670e89e13e3',
+      name: 'rETH-waEthWETH',
+      symbol: 'rETH-waEthWETH',
+      type: 'STABLE',
+      isPaused: false,
+      isInRecoveryMode: false,
+      isVaultPaused: false,
+      tokens: [],
+    }
+
+    const target: PoolMigration['new'] = {
+      protocol: 3,
+      chainId: 1,
+      id: '0x0a22eae1008c218d22c27a00b6f712483e32229a',
+    }
+
+    expect(isRecoveryExitMigration({ old: baseOld, new: target })).toBe(false)
+
+    expect(isRecoveryExitMigration({ old: { ...baseOld, isPaused: true }, new: target })).toBe(true)
+
+    expect(
+      isRecoveryExitMigration({ old: { ...baseOld, isInRecoveryMode: true }, new: target })
+    ).toBe(true)
+
+    expect(isRecoveryExitMigration({ old: { ...baseOld, isVaultPaused: true }, new: target })).toBe(
+      true
+    )
   })
 })

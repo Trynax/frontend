@@ -17,10 +17,11 @@ type PoolEventsProps = {
   skip?: number
   type?: GqlPoolEventType
   userAddress?: string
+  includeAggregator?: boolean
 }
 
 export function usePoolEvents(
-  { poolId, chainIn, first, skip, type, userAddress }: PoolEventsProps,
+  { poolId, chainIn, first, skip, type, userAddress, includeAggregator }: PoolEventsProps,
   opts: { skip?: boolean; fetchPolicy?: FetchPolicy } = {}
 ) {
   return useQuery(GetPoolEventsDocument, {
@@ -31,6 +32,7 @@ export function usePoolEvents(
       skip,
       type,
       userAddress,
+      includeAggregator: includeAggregator ?? false,
     },
     ...opts,
   })

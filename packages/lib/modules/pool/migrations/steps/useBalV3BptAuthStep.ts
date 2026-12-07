@@ -10,6 +10,7 @@ import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsPro
 import { ConnectWallet } from '@repo/lib/modules/web3/ConnectWallet'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { useIsSafeAccount } from '@repo/lib/modules/web3/safe.hooks'
+import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import {
   SignatureState,
   isSignatureDisabled,
@@ -64,7 +65,7 @@ export type BalV3BptPermit = {
 }
 
 export type UseBalV3BptAuthStepParams = {
-  oldPool: SourceBalV3PoolInfo
+  oldPool: SourceBalV3PoolInfo | undefined
   spender: Address | undefined
   exactBptAmountIn: bigint
   isRemoveComplete?: boolean
@@ -143,21 +144,35 @@ export function useBalV3BptAuthStep({
   const { userAddress, isConnected } = useUserAccount()
   const { shouldUseSignatures } = useUserSettings()
   const isSafeAccount = useIsSafeAccount()
+
+  const supportedChainId =
+    oldPool && isBalV3SupportedChain(oldPool.chainId) ? oldPool.chainId : undefined
+
+  const {
+    isContractWallet,
+    isLoading: isLoadingContractWallet,
+    isError: isContractWalletError,
+  } = useContractWallet(supportedChainId)
+
   const shouldBatchTransactions = useShouldBatchTransactions()
   const [isPermitUnsupported, setIsPermitUnsupported] = useState(false)
 
   const shouldUsePermit =
-    shouldUseSignatures && !isSafeAccount && !shouldBatchTransactions && !isPermitUnsupported
+    shouldUseSignatures &&
+    !isSafeAccount &&
+    !isContractWallet &&
+    !isContractWalletError &&
+    !shouldBatchTransactions &&
+    !isPermitUnsupported
 
-  const supportedChainId = isBalV3SupportedChain(oldPool.chainId) ? oldPool.chainId : undefined
   const publicClient = usePublicClient({ chainId: supportedChainId })
   const { sdkClient, isLoading: isWalletLoading } = useSdkWalletClient()
 
   const { shouldChangeNetwork, networkSwitchButtonProps } = useChainSwitch(
-    oldPool.chainId as SupportedChainId
+    (oldPool?.chainId ?? 1) as SupportedChainId
   )
 
-  const authScopeKey = `${oldPool.chainId}:${oldPool.id}:${spender ?? ''}:${userAddress ?? ''}`
+  const authScopeKey = `${oldPool?.chainId ?? 0}:${oldPool?.id ?? ''}:${spender ?? ''}:${userAddress ?? ''}`
 
   const [latchedState, setLatchedState] = useState<{
     scopeKey: string
@@ -229,7 +244,7 @@ export function useBalV3BptAuthStep({
       : 0n
 
   const signPermit = useCallback(async () => {
-    if (!userAddress || !spender || effectiveBptAmount <= 0n || !sdkClient) {
+    if (!oldPool || !userAddress || !spender || effectiveBptAmount <= 0n || !sdkClient) {
       throw new Error('Missing wallet client, spender, or BPT amount for permit signature')
     }
 
@@ -327,7 +342,7 @@ export function useBalV3BptAuthStep({
       setError('Error in permit signature call')
       setSignPermitState(SignatureState.Ready)
     }
-  }, [userAddress, spender, effectiveBptAmount, sdkClient, publicClient, oldPool.id, toast])
+  }, [userAddress, spender, effectiveBptAmount, sdkClient, publicClient, oldPool, toast])
 
   const effectivePermitState =
     isWalletLoading && !signedPermit ? SignatureState.Preparing : signPermitState
@@ -336,7 +351,8 @@ export function useBalV3BptAuthStep({
     effectiveLatchedComplete ||
     (signPermitState === SignatureState.Completed && Boolean(signedPermit))
 
-  const permitButtonLabel = getPermitButtonLabel(effectivePermitState, oldPool.symbol)
+  const poolSymbol = oldPool?.symbol ?? ''
+  const permitButtonLabel = getPermitButtonLabel(effectivePermitState, poolSymbol)
 
   const isPermitLoading =
     isSignatureLoading(effectivePermitState) || !spender || effectiveBptAmount <= 0n
@@ -355,9 +371,9 @@ export function useBalV3BptAuthStep({
       stepType: 'signPermit',
       details: { gasless: true },
       labels: {
-        title: `Permit ${oldPool.symbol} pool token`,
+        title: `Permit ${poolSymbol} pool token`,
         init: 'Sign permit',
-        tooltip: `Sign EIP-2612 permit for ${oldPool.symbol}`,
+        tooltip: `Sign EIP-2612 permit for ${poolSymbol}`,
       },
       isComplete: () => isPermitComplete,
       renderAction: () =>
@@ -373,7 +389,7 @@ export function useBalV3BptAuthStep({
         }),
     }),
     [
-      oldPool.symbol,
+      poolSymbol,
       isPermitComplete,
       error,
       isConnected,
@@ -389,19 +405,22 @@ export function useBalV3BptAuthStep({
   const { isLoading: isApprovalLoading, steps: rawApprovalSteps } = useTokenApprovalSteps({
     spenderAddress: spender ?? zeroAddress,
     chain: getGqlChain((supportedChainId ?? 1) as SupportedChainId),
-    approvalAmounts: [
-      {
-        rawAmount: effectiveBptAmount,
-        address: oldPool.id,
-        symbol: oldPool.symbol,
-      },
-    ],
+    approvalAmounts: oldPool
+      ? [
+          {
+            rawAmount: effectiveBptAmount,
+            address: oldPool.id,
+            symbol: oldPool.symbol,
+          },
+        ]
+      : [],
     actionType: 'RemoveLiquidity',
-    bptSymbol: oldPool.symbol,
+    bptSymbol: poolSymbol,
     // One-off exit through an external router: approve what is removed, like the permit path does
     approveMaxBigInt: false,
     enabled: Boolean(
       enabled &&
+      oldPool &&
       !shouldUsePermit &&
       supportedChainId &&
       spender &&
@@ -439,7 +458,7 @@ export function useBalV3BptAuthStep({
   return {
     steps: shouldUsePermit ? [permitStep] : approvalSteps,
     bptPermit: shouldUsePermit ? signedPermit : undefined,
-    isLoading: shouldUsePermit ? false : isApprovalLoading,
+    isLoading: isLoadingContractWallet || (shouldUsePermit ? false : isApprovalLoading),
     shouldUsePermit,
   }
 }

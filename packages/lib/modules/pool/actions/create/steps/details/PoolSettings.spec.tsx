@@ -99,3 +99,8 @@ it('blocks creation when a saved Fund step contains a partial hook address', () 
   expect(screen.getByRole('button', { name: 'Create Pool' })).toBeDisabled()
   expect(screen.getByText(/Return to Details/)).toBeVisible()
 })
+
+it('enables Create Pool for Gyro E-CLP in non-dev environments', () => {
+  render(<Form initial={{ poolType: PoolType.GyroE }} step="fund" />, { wrapper: ChakraProvider })
+  expect(screen.getByRole('button', { name: 'Create Pool' })).toBeEnabled()
+})

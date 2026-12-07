@@ -1,7 +1,7 @@
 import { getChainId } from '@repo/lib/config/app.config'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
-import { Address, Hex } from 'viem'
+import { Address, Hex, isHash } from 'viem'
 import { useTransaction, useWaitForTransactionReceipt } from 'wagmi'
 import {
   ParseReceipt,
@@ -150,21 +150,23 @@ function useTxReceipt({
   const { getToken, isLoadingTokenPrices, isLoadingTokens } = useTokens()
   const chainId = getChainId(chain)
 
+  const validTxHash = txHash && isHash(txHash) ? txHash : undefined
+
   // These query will be skipped if we are in the context of a transaction flow (where txReceipt is defined)
   // or will be fetched if the user is visiting an historic transaction receipt (where txReceipt is undefined)
   const historicReceiptQuery = useWaitForTransactionReceipt({
     chainId,
-    hash: txHash,
+    hash: validTxHash,
     query: {
-      enabled: !!txHash && !txReceipt,
+      enabled: !!validTxHash && !txReceipt,
     },
   })
 
   const transactionQuery = useTransaction({
     chainId,
-    hash: txHash,
+    hash: validTxHash,
     query: {
-      enabled: !!txHash,
+      enabled: !!validTxHash,
     },
   })
 

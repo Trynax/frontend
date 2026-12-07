@@ -63,7 +63,8 @@ const KNOWN_ORDERED_KEYS = new Set<string>([...PRIORITY_KEYS, ...TAIL_DIAGNOSTIC
 
 export type ServerLogLevel = 'error' | 'warn' | 'info' | 'debug'
 
-export type ServerLogSource = 'client' | 'graphql-proxy' | 'rpc-proxy' | 'nextjs-server'
+export type ServerLogSource =
+  'client' | 'graphql-proxy' | 'rpc-proxy' | 'nextjs-server' | 'image-proxy'
 
 export type ServerLogEvent = {
   level: ServerLogLevel

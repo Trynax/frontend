@@ -20,7 +20,11 @@ export function isExtensionOrigin(filename?: string, stackTrace = ''): boolean {
   return !!topFrame && EXTENSION_URL_REGEX.test(topFrame)
 }
 
-export function shouldIgnore(message: string, stackTrace = ''): boolean {
+export function shouldIgnore(
+  message: string,
+  stackTrace = '',
+  queryKey?: readonly unknown[]
+): boolean {
   if (isUserRejectedError(new Error(message))) return true
 
   if (isNotEnoughGasErrorMessage(message)) return true
@@ -87,7 +91,11 @@ export function shouldIgnore(message: string, stackTrace = ''): boolean {
   /*
     Wallets without EIP-5792 support reject `wallet_getCapabilities` — handled as unsupported.
   */
-  if (message.includes('wallet_getCapabilities') || stackTrace.includes('getCapabilities')) {
+  if (
+    (Array.isArray(queryKey) && queryKey[0] === 'capabilities') ||
+    message.includes('wallet_getCapabilities') ||
+    stackTrace.includes('getCapabilities')
+  ) {
     return true
   }
 

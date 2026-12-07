@@ -112,17 +112,15 @@ export function useUninitializedPool() {
   const tokenContracts = useMemo(() => {
     if (!chainId || tokenAddresses.length === 0) return []
 
-    const contracts = TOKEN_FUNCTION_NAMES.flatMap(functionName =>
-      tokenAddresses.map(address => ({
+    // Preserve exact Vault tokenAddresses order so groupedReads[index] always matches tokenAddresses[index]
+    return tokenAddresses.flatMap(address =>
+      TOKEN_FUNCTION_NAMES.map(functionName => ({
         address,
         abi: erc20Abi,
         chainId,
         functionName,
       }))
     )
-
-    // IMPORTANT: token contract reads must be sorted by token address!
-    return contracts.sort((a, b) => a.address.localeCompare(b.address))
   }, [chainId, tokenAddresses])
 
   const { data: poolTokenDetails, isLoading: isLoadingPoolTokenDetails } = useReadContracts({

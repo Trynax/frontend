@@ -6,6 +6,7 @@ import { useSignPermitStep } from '@repo/lib/modules/transactions/transaction-st
 import { useSignRelayerStep } from '@repo/lib/modules/transactions/transaction-steps/useSignRelayerStep'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { useIsSafeAccount } from '@repo/lib/modules/web3/safe.hooks'
+import { useContractWallet } from '@repo/lib/modules/web3/wallets/useContractWallet'
 import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
 import { useMemo } from 'react'
 import { usePool } from '../../PoolProvider'
@@ -19,13 +20,16 @@ import { useBptTokenApprovals } from './useBptTokenApprovals'
 export function useRemoveLiquiditySteps(params: RemoveLiquidityStepParams): TransactionStep[] {
   const { chainId, pool, chain } = usePool()
   const shouldBatchTransactions = useShouldBatchTransactions()
-  const { slippage } = useUserSettings()
+  const { slippage, shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
+  const { isContractWallet, isError: isContractWalletError } = useContractWallet(chainId)
   const relayerMode = useRelayerMode(pool)
-  const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
 
-  // When batching, force gas-tx approvals so the whole flow (approvals + remove
-  // liquidity) is one atomic batch instead of a free signature + a separate gas batch.
-  const shouldUseSignatures = shouldBatchTransactions ? false : userShouldUseSignatures
+  // Force gas-tx approvals when batching, using a smart contract wallet, or bytecode lookup fails.
+  const shouldUseSignatures =
+    shouldBatchTransactions || isContractWallet || isContractWalletError
+      ? false
+      : userShouldUseSignatures
+
   const shouldSignRelayerApproval = useShouldSignRelayerApproval(chainId, relayerMode)
   const signRelayerStep = useSignRelayerStep(chain)
   const isSafeAccount = useIsSafeAccount()

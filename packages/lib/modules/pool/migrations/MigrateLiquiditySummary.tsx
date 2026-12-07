@@ -26,7 +26,7 @@ import { PoolRiskAcknowledgements } from '../actions/add-liquidity/form/PoolRisk
 import { ReceiptBptOut } from '../actions/add-liquidity/modal/BptOut'
 import { PoolActionsPriceImpactDetails } from '../actions/PoolActionsPriceImpactDetails'
 import { Pool } from '../pool.types'
-import { SourceBalV3PoolInfo } from './getPoolMigrations'
+import { isBalV3RecoveryOnly, SourceMigrationPoolInfo } from './getPoolMigrations'
 import { useMigrateLiquidity } from './MigrateLiquidityProvider'
 import { calculateMigrationBreakdown, MigrationBreakdown } from './migrationBreakdown'
 
@@ -54,8 +54,11 @@ export function MigrateLiquiditySummary({ addLiquidityReceipt }: MigrateLiquidit
     setIsLeftoverAcknowledged,
     hasQuoteContext,
     hadStakedBalance,
+    hadGaugeBalance,
+    hadAaveStake,
     initialTotalBptBalance,
     isPositionsLoading,
+    isRecoveryExit,
     isExitSimulationLoading,
     exitSimulationError,
     depositBlockingReason,
@@ -113,14 +116,14 @@ export function MigrateLiquiditySummary({ addLiquidityReceipt }: MigrateLiquidit
 
       {!isConnected && !addLiquidityTxHash && (
         <BalAlert
-          content="Connect your wallet to migrate your Balancer V3 position."
+          content={`Connect your wallet to migrate your Balancer V${oldPool.protocol} position.`}
           status="warning"
         />
       )}
 
       {showNoBalanceAlert && (
         <BalAlert
-          content={`No ${oldPool.symbol} balance found in your connected wallet or gauge.`}
+          content={`No ${oldPool.symbol} balance found in your connected wallet or staking contracts.`}
           status="warning"
         />
       )}
@@ -144,7 +147,12 @@ export function MigrateLiquiditySummary({ addLiquidityReceipt }: MigrateLiquidit
         />
       )}
 
-      <SourcePoolCard hadStakedBalance={hadStakedBalance} oldPool={oldPool} />
+      <SourcePoolCard
+        hadAaveStake={hadAaveStake}
+        hadGaugeBalance={hadGaugeBalance || (hadStakedBalance && !hadAaveStake)}
+        isRecoveryExit={isRecoveryExit}
+        oldPool={oldPool}
+      />
       <TargetPoolCard pool={newPool} title={`To ${PROJECT_CONFIG.projectName}`} />
 
       {isSuccess && addLiquidityReceipt ? (
@@ -362,20 +370,28 @@ function LeftoverAcknowledgement({
 
 function SourcePoolCard({
   oldPool,
-  hadStakedBalance,
+  hadGaugeBalance,
+  hadAaveStake,
+  isRecoveryExit: isRecoveryExitProp,
 }: {
-  oldPool: SourceBalV3PoolInfo
-  hadStakedBalance: boolean
+  oldPool: SourceMigrationPoolInfo
+  hadGaugeBalance: boolean
+  hadAaveStake: boolean
+  isRecoveryExit?: boolean
 }) {
   const gqlChain = getGqlChain(oldPool.chainId as SupportedChainId)
   const chainName = getChainShortName(oldPool.chainId as SupportedChainId)
+
+  const isRecoveryExit =
+    isRecoveryExitProp ??
+    (oldPool.protocol === 2 ? Boolean(oldPool.isInRecoveryMode) : isBalV3RecoveryOnly(oldPool))
 
   return (
     <Card variant="modalSubSection">
       <VStack align="start" spacing="sm">
         <HStack height="28px" justify="space-between" w="full">
           <Text fontSize="sm" fontWeight="bold" whiteSpace="nowrap">
-            From Balancer V3
+            {`From Balancer V${oldPool.protocol}`}
           </Text>
           <HStack spacing="xs">
             <BalBadge flexShrink={0} textTransform="none">
@@ -386,14 +402,19 @@ function SourcePoolCard({
                 </Text>
               </HStack>
             </BalBadge>
-            {oldPool.isPaused && (
+            {isRecoveryExit && (
               <Badge colorScheme="orange" fontSize="xs" rounded="full">
                 Recovery exit
               </Badge>
             )}
-            {hadStakedBalance && (
+            {hadGaugeBalance && (
               <Badge colorScheme="purple" fontSize="xs" rounded="full">
                 Gauge staked
+              </Badge>
+            )}
+            {hadAaveStake && (
+              <Badge colorScheme="purple" fontSize="xs" rounded="full">
+                Aave staked
               </Badge>
             )}
           </HStack>

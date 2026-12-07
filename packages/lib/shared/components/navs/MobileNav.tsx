@@ -105,8 +105,15 @@ function EcosystemLinks({ ecosystemLinks }: EcosystemLinkProps) {
 function SocialLinks({ socialLinks }: SocialLinkProps) {
   return (
     <HStack justify="space-between" w="full">
-      {socialLinks.map(({ href, iconType }) => (
-        <Button as={Link} href={href} isExternal key={href} variant="tertiary">
+      {socialLinks.map(({ href, iconType, label }) => (
+        <Button
+          aria-label={label ?? 'Social icon'}
+          as={Link}
+          href={href}
+          isExternal
+          key={href}
+          variant="tertiary"
+        >
           <SocialIcon iconType={iconType} />
         </Button>
       ))}

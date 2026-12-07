@@ -1,8 +1,12 @@
 import { useColorModeValue } from '@chakra-ui/react'
-import type { GqlPoolAprItem } from '../services/api/graphql-derived-types'
+import type { GqlPoolAprItem, GqlPoolTokenDetail } from '../services/api/graphql-derived-types'
 import type { GqlPoolAprItemType } from '@repo/lib/shared/services/api/generated/graphql'
 import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
-import { GqlHookTypeValues, GqlPoolAprItemTypeValues } from '../services/api/graphql-enums'
+import {
+  GqlChainValues,
+  GqlHookTypeValues,
+  GqlPoolAprItemTypeValues,
+} from '../services/api/graphql-enums'
 import { bn } from '../utils/numbers'
 import type BigNumber from 'bignumber.js'
 
@@ -41,6 +45,155 @@ export const dynamicSwapFeesTooltipText: Record<SupportedHookType, string> = {
     'Additional swap fees from the directional fee StableSurge hook that dynamically adjusts to protect stable-asset pegs during volatility. These fees auto-compound and are shared with LPs proportionately.',
 }
 
+const MERKL_OPPORTUNITY_ID_REGEX = /-merkl-(\d+)$/
+
+export function getMerklOpportunityId(itemId: string): string | undefined {
+  return itemId.match(MERKL_OPPORTUNITY_ID_REGEX)?.[1]
+}
+
+export function getMerklOpportunityUrl(opportunityId: string): string {
+  return `https://app.merkl.xyz/opportunities/${opportunityId}`
+}
+
+const AAVE_MARKET_NAME_BY_CHAIN: Partial<Record<AppChain, string>> = {
+  [GqlChainValues.Mainnet]: 'proto_mainnet_v3',
+  [GqlChainValues.Base]: 'proto_base_v3',
+  [GqlChainValues.Monad]: 'proto_monad_v3',
+  [GqlChainValues.Sepolia]: 'proto_sepolia_v3',
+  [GqlChainValues.Arbitrum]: 'proto_arbitrum_v3',
+  [GqlChainValues.Optimism]: 'proto_optimism_v3',
+  [GqlChainValues.Polygon]: 'proto_polygon_v3',
+  [GqlChainValues.Avalanche]: 'proto_avalanche_v3',
+  [GqlChainValues.Gnosis]: 'proto_gnosis_v3',
+}
+
+const AAVE_PRO_HUBS_BY_CHAIN: Partial<
+  Record<
+    AppChain,
+    {
+      chainId: number
+      hubs: readonly { prefix: string; hubAddress: string }[]
+    }
+  >
+> = {
+  [GqlChainValues.Mainnet]: {
+    chainId: 1,
+    hubs: [
+      { prefix: 'wacore', hubAddress: '0xCca852Bc40e560adC3b1Cc58CA5b55638ce826c9' },
+      { prefix: 'waplus', hubAddress: '0x06002e9c4412CB7814a791eA3666D905871E536A' },
+      { prefix: 'waprime', hubAddress: '0x943827DCA022D0F354a8a8c332dA1e5Eb9f9F931' },
+      { prefix: 'wapaxos', hubAddress: '0x62d63197660c080236193CA60b70E49A08E90368' },
+      { prefix: 'waglobaldollar', hubAddress: '0x62d63197660c080236193CA60b70E49A08E90368' },
+      { prefix: 'wasentora', hubAddress: '0xD138FcB0E8C52fDbB2Ac4573FA4d8925cf11e9c2' },
+    ],
+  },
+  [GqlChainValues.Base]: {
+    chainId: 8453,
+    hubs: [{ prefix: 'waequities', hubAddress: '0xa4d5947Eb727A052bae69C593FfC84247EC9864E' }],
+  },
+}
+
+function getAaveProHubUrl(
+  chain: AppChain,
+  tokenSymbol: string | null | undefined,
+  underlyingAddress: string | null | undefined
+): string {
+  const chainConfig = AAVE_PRO_HUBS_BY_CHAIN[chain]
+
+  if (chainConfig && tokenSymbol && underlyingAddress) {
+    const normalizedSymbol = tokenSymbol.toLowerCase()
+    const matchedHub = chainConfig.hubs.find(({ prefix }) => normalizedSymbol.startsWith(prefix))
+
+    if (matchedHub) {
+      const encodedHubId = encodeURIComponent(
+        btoa(`${chainConfig.chainId}::${matchedHub.hubAddress}`)
+      )
+
+      return `https://pro.aave.com/explore/earn/${chainConfig.chainId}/${encodedHubId}/${underlyingAddress.toLowerCase()}`
+    }
+  }
+
+  return 'https://pro.aave.com/explore/earn'
+}
+
+const EULER_NETWORK_BY_CHAIN: Partial<Record<AppChain, string>> = {
+  [GqlChainValues.Mainnet]: 'ethereum',
+  [GqlChainValues.Base]: 'base',
+  [GqlChainValues.Monad]: 'monad',
+  [GqlChainValues.Arbitrum]: 'arbitrum',
+  [GqlChainValues.Optimism]: 'optimism',
+  [GqlChainValues.Polygon]: 'polygon',
+  [GqlChainValues.Avalanche]: 'avalanche',
+  [GqlChainValues.Gnosis]: 'gnosis',
+}
+
+export function getYieldBearingTokenUrl({
+  protocolId,
+  chain,
+  tokenAddress,
+  tokenSymbol,
+  underlyingAddress,
+  underlyingSymbol,
+}: {
+  protocolId?: string
+  chain: AppChain
+  tokenAddress?: string | null
+  tokenSymbol?: string | null
+  underlyingAddress?: string | null
+  underlyingSymbol?: string | null
+}): string | undefined {
+  if (!protocolId) return undefined
+
+  if (protocolId === 'boosted_aave') {
+    const marketName = AAVE_MARKET_NAME_BY_CHAIN[chain]
+
+    if (underlyingAddress && marketName) {
+      return `https://app.aave.com/reserve-overview/?underlyingAsset=${underlyingAddress.toLowerCase()}&marketName=${marketName}`
+    }
+
+    return undefined
+  }
+
+  if (protocolId === 'boosted_aave_pro') {
+    return getAaveProHubUrl(chain, tokenSymbol, underlyingAddress)
+  }
+
+  if (protocolId === 'boosted_neverland') {
+    return underlyingSymbol
+      ? `https://app.neverland.money/markets?asset=${encodeURIComponent(underlyingSymbol.toLowerCase())}`
+      : 'https://app.neverland.money/markets'
+  }
+
+  if (protocolId === 'boosted_euler') {
+    const network = EULER_NETWORK_BY_CHAIN[chain]
+
+    if (tokenAddress && network) {
+      return `https://app.euler.finance/vault/${tokenAddress}?network=${network}`
+    }
+
+    return undefined
+  }
+
+  return undefined
+}
+
+export type YieldBearingPoolToken = Pick<GqlPoolTokenDetail, 'address' | 'underlyingToken'> & {
+  symbol?: string | null
+  nestedPool?: {
+    tokens?: (Pick<GqlPoolTokenDetail, 'address' | 'underlyingToken'> & {
+      symbol?: string | null
+    })[]
+  } | null
+}
+
+export interface MerklAprSubItem {
+  id: string
+  title: string
+  apr: BigNumber
+  opportunityId?: string
+  opportunityUrl?: string
+}
+
 // Types that must be added to the total base (Frontier APR enum subset)
 const TOTAL_BASE_APR_TYPES: GqlPoolAprItemType[] = [
   GqlPoolAprItemTypeValues.SwapFee24h,
@@ -55,10 +208,15 @@ export const TOTAL_APR_TYPES: GqlPoolAprItemType[] = [...TOTAL_BASE_APR_TYPES]
 export function useAprTooltip({
   aprItems,
   numberFormatter,
+  chain,
+  poolTokens,
+  getErc4626ProtocolId,
 }: {
   aprItems: GqlPoolAprItem[]
   numberFormatter: (value: string) => BigNumber
   chain: AppChain
+  poolTokens?: YieldBearingPoolToken[]
+  getErc4626ProtocolId?: (chain: AppChain, tokenAddress: string) => string | undefined
 }) {
   // Swap fees
   const swapFee = aprItems.find(item => item.type === GqlPoolAprItemTypeValues.SwapFee24h)
@@ -78,10 +236,35 @@ export function useAprTooltip({
     return item.type === GqlPoolAprItemTypeValues.IbYield
   })
 
-  const yieldBearingTokensDisplayed = yieldBearingTokens.map(item => ({
-    title: item.rewardTokenSymbol || '',
-    apr: numberFormatter(item.apr.toString()),
-  }))
+  const flattenedPoolTokens = poolTokens
+    ? poolTokens.flatMap(token => [token, ...(token.nestedPool?.tokens ?? [])])
+    : []
+
+  const yieldBearingTokensDisplayed = yieldBearingTokens.map(item => {
+    const tokenAddress = item.rewardTokenAddress?.toLowerCase()
+
+    const matchingToken = tokenAddress
+      ? flattenedPoolTokens.find(token => token.address.toLowerCase() === tokenAddress)
+      : undefined
+
+    const protocolId =
+      tokenAddress && getErc4626ProtocolId ? getErc4626ProtocolId(chain, tokenAddress) : undefined
+
+    const url = getYieldBearingTokenUrl({
+      protocolId,
+      chain,
+      tokenAddress: matchingToken?.address ?? item.rewardTokenAddress,
+      tokenSymbol: matchingToken?.symbol ?? item.rewardTokenSymbol,
+      underlyingAddress: matchingToken?.underlyingToken?.address,
+      underlyingSymbol: matchingToken?.underlyingToken?.symbol,
+    })
+
+    return {
+      title: item.rewardTokenSymbol || '',
+      apr: numberFormatter(item.apr.toString()),
+      ...(url ? { url } : {}),
+    }
+  })
 
   const yieldBearingTokensAprDisplayed = yieldBearingTokensDisplayed.reduce(
     (acc, item) => acc.plus(item.apr),
@@ -110,10 +293,17 @@ export function useAprTooltip({
     return item.type === GqlPoolAprItemTypeValues.Merkl
   })
 
-  const merklTokensDisplayed = merklTokens.map(item => ({
-    title: item.rewardTokenSymbol || '',
-    apr: numberFormatter(item.apr.toString()),
-  }))
+  const merklTokensDisplayed: MerklAprSubItem[] = merklTokens.map(item => {
+    const opportunityId = getMerklOpportunityId(item.id)
+    const opportunityUrl = opportunityId ? getMerklOpportunityUrl(opportunityId) : undefined
+
+    return {
+      id: item.id,
+      title: opportunityId ? item.title : item.rewardTokenSymbol || '',
+      apr: numberFormatter(item.apr.toString()),
+      ...(opportunityId ? { opportunityId, opportunityUrl } : {}),
+    }
+  })
 
   // Surplus incentives
   const surplusIncentives = filterByType(aprItems, GqlPoolAprItemTypeValues.Surplus24h)

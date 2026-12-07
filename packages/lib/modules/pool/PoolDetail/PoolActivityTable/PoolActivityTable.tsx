@@ -22,8 +22,8 @@ export function PoolActivityTable() {
   const rowProps = {
     px: { base: 'sm', sm: '0' },
     gridTemplateColumns: {
-      base: '165px 85px 1fr 65px 175px',
-      lg: '200px 100px 1fr 100px 200px',
+      base: '195px 85px 1fr 65px 175px',
+      lg: '215px 100px 1fr 100px 200px',
     },
     alignItems: 'center',
     gap: { base: 'xxs', xl: 'lg' },
