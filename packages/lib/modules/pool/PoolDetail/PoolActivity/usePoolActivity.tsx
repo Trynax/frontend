@@ -31,6 +31,22 @@ export const PoolActivityContext = createContext<PoolActivityResponse | null>(nu
 
 const MAX_EVENTS = 500
 
+function comparePoolEventsByTime(a: PoolActivityEl, b: PoolActivityEl): number {
+  const timeDiff = a[0] - b[0]
+  if (timeDiff !== 0) return timeDiff
+
+  if (a[2].blockNumber !== undefined && b[2].blockNumber !== undefined) {
+    const blockDiff = a[2].blockNumber - b[2].blockNumber
+    if (blockDiff !== 0) return blockDiff
+  }
+
+  if (a[2].logIndex !== undefined && b[2].logIndex !== undefined) {
+    return a[2].logIndex - b[2].logIndex
+  }
+
+  return 0
+}
+
 function usePoolActivityLogic() {
   const { id: poolId, variant, chain } = useParams()
   const { pool } = usePool()
@@ -56,10 +72,6 @@ function usePoolActivityLogic() {
 
   const [activeTab, setActiveTab] = useState<ButtonGroupOption | undefined>(tabsList[0])
 
-  const isAllOrSwaps = activeTab?.value === 'all' || activeTab?.value === 'swaps'
-  const isAllOrAdds = activeTab?.value === 'all' || activeTab?.value === 'adds'
-  const isAllOrRemoves = activeTab?.value === 'all' || activeTab?.value === 'removes'
-
   const { loading, data, previousData } = usePoolEvents({
     poolId: poolId as string,
     chainIn: [_chain],
@@ -73,13 +85,20 @@ function usePoolActivityLogic() {
 
   const count = response?.poolEvents.length ?? 0
 
-  const poolActivityData = useMemo(() => {
-    if (!response) return { adds: [], removes: [], swaps: [] }
+  const { allPoolEvents, poolActivityData } = useMemo(() => {
+    if (!response) {
+      return {
+        allPoolEvents: [] as PoolActivityEl[],
+        poolActivityData: { adds: [], removes: [], swaps: [] } as PoolActivity,
+      }
+    }
+
     const { poolEvents: events } = response
+    const all: PoolActivityEl[] = []
 
     const data = events.reduce(
       (acc: PoolActivity, item) => {
-        const { type, timestamp, valueUSD, userAddress, tx, id } = item
+        const { type, timestamp, blockNumber, logIndex, valueUSD, userAddress, tx, id } = item
 
         const usdValue = valueUSD.toString() ?? ''
         const tokens: PoolActivityTokens[] = []
@@ -129,24 +148,54 @@ function usePoolActivityLogic() {
         const elToPush = [
           timestamp,
           isExpanded ? usdValue : '0',
-          { userAddress, tokens, usdValue, tx, action: 'swap', id }, // action will be overwritten again below
+          {
+            userAddress,
+            tokens,
+            usdValue,
+            tx,
+            action: 'swap',
+            id,
+            blockNumber,
+            logIndex,
+          }, // action will be overwritten again below
         ] as PoolActivityEl
 
         switch (type) {
-          case GqlPoolEventTypeValues.Add:
-            acc.adds.push([elToPush[0], elToPush[1], { ...elToPush[2], action: 'add' }])
+          case GqlPoolEventTypeValues.Add: {
+            const addEl: PoolActivityEl = [
+              elToPush[0],
+              elToPush[1],
+              { ...elToPush[2], action: 'add' },
+            ]
+
+            acc.adds.push(addEl)
+            all.push(addEl)
             break
-          case GqlPoolEventTypeValues.Remove:
-            acc.removes.push([elToPush[0], elToPush[1], { ...elToPush[2], action: 'remove' }])
+          }
+
+          case GqlPoolEventTypeValues.Remove: {
+            const removeEl: PoolActivityEl = [
+              elToPush[0],
+              elToPush[1],
+              { ...elToPush[2], action: 'remove' },
+            ]
+
+            acc.removes.push(removeEl)
+            all.push(removeEl)
             break
-          case GqlPoolEventTypeValues.Swap:
-            acc.swaps.push([
+          }
+
+          case GqlPoolEventTypeValues.Swap: {
+            const swapEl: PoolActivityEl = [
               elToPush[0],
               elToPush[1],
               { ...elToPush[2], action: 'swap', aggregators },
-            ])
+            ]
 
+            acc.swaps.push(swapEl)
+            all.push(swapEl)
             break
+          }
         }
 
         return acc
@@ -154,7 +203,7 @@ function usePoolActivityLogic() {
       { adds: [], removes: [], swaps: [] }
     )
 
-    return data
+    return { allPoolEvents: all, poolActivityData: data }
   }, [response, isExpanded])
 
   const pagination: PaginationState = useMemo(
@@ -173,11 +222,11 @@ function usePoolActivityLogic() {
   const sortPoolEvents = useCallback(
     (events: PoolActivityEl[], sortBy: SortingBy, order: Sorting) => {
       return [...events].sort((a, b) => {
-        let compareValue = a[0] - b[0]
+        let compareValue = 0
 
         switch (sortBy) {
           case SortingBy.time:
-            compareValue = a[0] - b[0]
+            compareValue = comparePoolEventsByTime(a, b)
             break
           case SortingBy.value:
             compareValue = Number(a[2].usdValue) - Number(b[2].usdValue)
@@ -187,19 +236,24 @@ function usePoolActivityLogic() {
             break
         }
 
-        return order === Sorting.asc ? compareValue : -compareValue
+        if (compareValue !== 0) {
+          return order === Sorting.asc ? compareValue : -compareValue
+        }
+
+        return comparePoolEventsByTime(b, a)
       })
     },
     []
   )
 
   const poolEvents = useMemo(() => {
-    return [
-      ...(isAllOrAdds ? poolActivityData.adds : []),
-      ...(isAllOrRemoves ? poolActivityData.removes : []),
-      ...(isAllOrSwaps ? poolActivityData.swaps : []),
-    ]
-  }, [poolActivityData, isAllOrAdds, isAllOrRemoves, isAllOrSwaps])
+    if (activeTab?.value === 'all') return allPoolEvents
+    if (activeTab?.value === 'adds') return poolActivityData.adds
+    if (activeTab?.value === 'removes') return poolActivityData.removes
+    if (activeTab?.value === 'swaps') return poolActivityData.swaps
+
+    return []
+  }, [activeTab?.value, allPoolEvents, poolActivityData])
 
   const maxYAxisValue = useMemo(() => {
     if (poolEvents.length === 0) return 0
