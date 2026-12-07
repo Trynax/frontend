@@ -34,8 +34,12 @@ export function tryGetChainSlug(chainSlug: string): AppChain | undefined {
 
 export function tryGetSupportedChainSlug(chainSlug: string): GqlChain | undefined {
   const chain = tryGetChainSlug(chainSlug)
-  if (!chain || !PROJECT_CONFIG.supportedNetworks.includes(chain)) return undefined
-  return chain
+
+  if (!chain || !(PROJECT_CONFIG.supportedNetworks as readonly AppChain[]).includes(chain)) {
+    return undefined
+  }
+
+  return chain as GqlChain
 }
 
 export function getChainSlug(chainSlug: ChainSlug): AppChain {

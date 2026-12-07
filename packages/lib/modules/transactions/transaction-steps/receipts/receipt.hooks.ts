@@ -1,6 +1,6 @@
 import { getChainId } from '@repo/lib/config/app.config'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { Address, Hex, isHash } from 'viem'
 import { useTransaction, useWaitForTransactionReceipt } from 'wagmi'
 import {
@@ -17,7 +17,7 @@ import { TransactionResult } from '@repo/lib/modules/web3/contracts/contract.typ
 type BaseReceiptProps = {
   txHash?: Hex
   userAddress: Address
-  chain: GqlChain
+  chain: AppChain
   protocolVersion: ProtocolVersion
   /*
     If the user is querying a transaction receipt from history, this receipt is undefined (must be queried with useWaitForTransactionReceipt)

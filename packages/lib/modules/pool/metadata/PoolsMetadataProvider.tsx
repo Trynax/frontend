@@ -7,6 +7,7 @@ import { Erc4626Metadata } from './getErc4626Metadata'
 import { PoolListItem } from '../pool.types'
 import { getChainId } from '@repo/lib/config/app.config'
 import { PoolMetadata, PoolsMetadata } from './getPoolsMetadata'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 
 export type UsePoolsMetadataResult = ReturnType<typeof usePoolsMetadataLogic>
 export const PoolsMetadataContext = createContext<UsePoolsMetadataResult | null>(null)
@@ -33,10 +34,7 @@ export function usePoolsMetadataLogic(
     return poolsMetadata?.[poolChainId]?.[pool.address]
   }
 
-  function getErc4626ProtocolId(
-    chain: PoolCore['chain'],
-    tokenAddress: string
-  ): string | undefined {
+  function getErc4626ProtocolId(chain: AppChain, tokenAddress: string): string | undefined {
     if (!erc4626Metadata) return undefined
 
     const chainKey = String(getChainId(chain))

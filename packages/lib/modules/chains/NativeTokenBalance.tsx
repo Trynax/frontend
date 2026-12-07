@@ -1,7 +1,7 @@
 import { Text } from '@chakra-ui/react'
 import React from 'react'
 import { getNativeAsset } from '@repo/lib/config/app.config'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { bn, fNum } from '@repo/lib/shared/utils/numbers'
 import { useBalance } from 'wagmi'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
@@ -10,7 +10,7 @@ import { formatUnits } from 'viem'
 import { getGqlChain } from '@repo/lib/config/app.config'
 
 interface NativeTokenBalanceProps extends Omit<React.ComponentProps<typeof Text>, 'children'> {
-  chain: GqlChain
+  chain: AppChain
   applyOpacity?: boolean
 }
 

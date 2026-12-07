@@ -116,12 +116,6 @@ export function createApolloClient(options: { persistKey?: string } = {}) {
               return incoming
             },
           },
-          userGetStaking: {
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            merge(existing = [], incoming: any[]) {
-              return incoming
-            },
-          },
           poolGetBatchSwaps: {
             // eslint-disable-next-line @typescript-eslint/no-unused-vars
             merge(existing = [], incoming: any[]) {

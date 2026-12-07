@@ -48,14 +48,11 @@ export const defaultAnvilTestPrivateKey =
 
 export const defaultTestUserAccount = privateKeyToAccount(defaultAnvilTestPrivateKey as Hex).address
 export const alternativeTestUserAccount = '0x625Ac6ECB5FE349398368e468cA037E3cC19592A'
-export const userStakedInNonPreferentialGauge = '0x8163A459AC37f79D7E6845D4A3839AAa7F7f1bAd'
 
 export const testAccounts: Address[] = [
   // Wagmi accounts
   defaultTestUserAccount,
   alternativeTestUserAccount,
-  // Real accounts
-  userStakedInNonPreferentialGauge,
 ]
 
 export function testAccountIndex(account: Address) {

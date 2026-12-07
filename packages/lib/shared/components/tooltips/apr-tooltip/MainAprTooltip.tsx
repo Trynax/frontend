@@ -14,7 +14,6 @@ import StarsIcon from '../../icons/StarsIcon'
 import { PoolListItem } from '@repo/lib/modules/pool/pool.types'
 import { FeaturedPool } from '@repo/lib/modules/pool/PoolProvider'
 import { Pool } from '@repo/lib/modules/pool/pool.types'
-import type { GqlPoolAprItemType } from '@repo/lib/shared/services/api/generated/graphql'
 import { GqlPoolAprItemTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import StarIcon from '../../icons/StarIcon'
 import { isPool } from '@repo/lib/modules/pool/pool-tokens.utils'
@@ -43,16 +42,9 @@ export function SparklesIcon({
   id?: string
   hoverColor?: string
 }) {
-  const hasRewardApr =
-    pool.dynamicData.aprItems.filter(item =>
-      (
-        [
-          GqlPoolAprItemTypeValues.Staking,
-          GqlPoolAprItemTypeValues.VeBalEmissions,
-          GqlPoolAprItemTypeValues.Merkl,
-        ] as GqlPoolAprItemType[]
-      ).includes(item.type)
-    ).length > 0
+  const hasRewardApr = pool.dynamicData.aprItems.some(
+    item => item.type === GqlPoolAprItemTypeValues.Merkl
+  )
 
   const hasOnlySwapApr =
     pool.dynamicData.aprItems.filter(item => item.type === GqlPoolAprItemTypeValues.SwapFee24h)

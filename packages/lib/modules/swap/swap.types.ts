@@ -1,8 +1,8 @@
 import {
+  GqlChain,
   SorGetSwapPathsQuery,
   GqlSorSwapType,
 } from '@repo/lib/shared/services/api/generated/graphql'
-import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { ExactInQueryOutput, ExactOutQueryOutput, Path, Permit2, Swap } from '@frontier-fi/sdk'
 import { Address } from 'viem'
 
@@ -16,11 +16,11 @@ export type SwapState = {
   tokenIn: SwapTokenInput
   tokenOut: SwapTokenInput
   swapType: GqlSorSwapType
-  selectedChain: AppChain
+  selectedChain: GqlChain
 }
 
 export type SimulateSwapInputs = {
-  chain: AppChain
+  chain: GqlChain
   tokenIn: Address
   tokenOut: Address
   swapType: GqlSorSwapType

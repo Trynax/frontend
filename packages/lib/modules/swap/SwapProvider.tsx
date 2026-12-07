@@ -8,7 +8,7 @@ import { getNetworkConfig } from '@repo/lib/config/app.config'
 import { useNetworkConfig } from '@repo/lib/config/useNetworkConfig'
 import { useMakeVarPersisted } from '@repo/lib/shared/hooks/useMakeVarPersisted'
 import { LABELS } from '@repo/lib/shared/labels'
-import type { GqlSorSwapType } from '@repo/lib/shared/services/api/generated/graphql'
+import type { GqlChain, GqlSorSwapType } from '@repo/lib/shared/services/api/generated/graphql'
 import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { GqlSorSwapTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { isSameAddress, selectByAddress } from '@repo/lib/shared/utils/addresses'
@@ -233,7 +233,7 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
     }
   }
 
-  function setSelectedChain(_selectedChain: AppChain) {
+  function setSelectedChain(_selectedChain: GqlChain) {
     const defaultTokenState = getDefaultTokenState(_selectedChain)
     swapStateVar(defaultTokenState)
     resetPriceImpact()
@@ -385,7 +385,7 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
     }
   }
 
-  function getDefaultTokenState(chain: AppChain) {
+  function getDefaultTokenState(chain: GqlChain) {
     const swapState = swapStateVar()
 
     const {
@@ -566,7 +566,13 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
   }
 
   function setInitialChain(slugChain?: string) {
-    const _chain = (slugChain ? tryGetSupportedChainSlug(slugChain) : undefined) ?? walletChain
+    const supportedWalletChain = supportedNetworks.find(chain => chain === walletChain)
+
+    const _chain =
+      (slugChain ? tryGetSupportedChainSlug(slugChain) : undefined) ??
+      supportedWalletChain ??
+      supportedNetworks[0] ??
+      PROJECT_CONFIG.defaultNetwork
 
     setSelectedChain(_chain)
   }
@@ -646,10 +652,12 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
       selectedChainRef.current
     )
 
+    const matchingWalletChain = supportedNetworks.find(chain => chain === walletChain)
+
     if (action === 'reset') {
       hasInitializedUserChain.current = false
-    } else if (action === 'sync' && supportedNetworks.some(chain => chain === walletChain)) {
-      setSelectedChain(walletChain)
+    } else if (action === 'sync' && matchingWalletChain) {
+      setSelectedChain(matchingWalletChain)
       hasInitializedUserChain.current = true
     } else {
       hasInitializedUserChain.current = true

@@ -3,7 +3,7 @@ import {
   getNativeAssetAddress,
   getWrappedNativeAssetAddress,
 } from '@repo/lib/config/app.config'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { useMemo } from 'react'
 import { Address, encodeFunctionData, erc20Abi } from 'viem'
@@ -26,7 +26,7 @@ import { useStepsTransactionState } from '@repo/lib/modules/transactions/transac
 
 export type Params = {
   spenderAddress: Address
-  chain: GqlChain
+  chain: AppChain
   approvalAmounts: RawAmount[]
   actionType: ApprovalAction
   isPermit2?: boolean

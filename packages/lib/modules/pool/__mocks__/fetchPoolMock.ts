@@ -26,24 +26,6 @@ async function sleep(time: number) {
   })
 }
 
-export const stakedBalanceQuery = `
-  query GetPool($id: String!, $chain: GqlChain!, $userAddress: String) {
-    pool: poolGetPool(id: $id, chain: $chain, userAddress: $userAddress) {
-      id
-      address
-      chain
-      staking {
-        gauge {
-          gaugeAddress
-          otherGauges {
-            gaugeAddress
-          }
-        }
-      }
-    }
-  }
-`
-
 export const poolEnrichQuery = `
   query GetPool($id: String!, $chain: GqlChain!, $userAddress: String) {
     pool: poolGetPool(id: $id, chain: $chain, userAddress: $userAddress) {

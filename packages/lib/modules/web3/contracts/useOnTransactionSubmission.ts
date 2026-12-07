@@ -2,11 +2,11 @@ import { useEffect } from 'react'
 import { Address, isHash } from 'viem'
 import { useRecentTransactions } from '../../transactions/RecentTransactionsProvider'
 import { TransactionLabels } from '@repo/lib/modules/transactions/transaction-steps/lib'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 
 type NewTrackedTransactionRequest = {
   labels: TransactionLabels
-  chain: GqlChain
+  chain: AppChain
   hash?: Address
   isConfirmed?: boolean
 }

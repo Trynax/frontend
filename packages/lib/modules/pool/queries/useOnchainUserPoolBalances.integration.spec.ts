@@ -38,8 +38,6 @@ describe.runIf(isChainSupported(GqlChainValues.Sepolia))(
         query: minimalPoolQuery,
       })
 
-      poolMock.staking = undefined as any
-
       await setUserTokenBalance({
         client: sepoliaTestPublicClient,
         account: defaultTestUserAccount,
@@ -67,8 +65,6 @@ describe.runIf(isChainSupported(GqlChainValues.Mainnet))(
         chain: GqlChainValues.Mainnet,
         query: minimalPoolQuery,
       })
-
-      poolMock.staking = undefined as any
 
       await setUserTokenBalance({
         client: mainnetTestPublicClient,

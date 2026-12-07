@@ -1,13 +1,8 @@
 import { ProjectConfig } from '@repo/lib/config/config.types'
 import { PoolDisplayType, PoolFilterType } from '@repo/lib/modules/pool/pool.types'
-import { GqlChainValues, GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
+import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 
-const hiddenPoolTypes: PoolFilterType[] = [
-  GqlPoolTypeValues.Fx,
-  GqlPoolTypeValues.CowAmm,
-  GqlPoolTypeValues.QuantAmmWeighted,
-  'AUTORANGE',
-]
+const hiddenPoolTypes: PoolFilterType[] = []
 
 export const ProjectConfigFrontier: ProjectConfig = {
   projectId: 'frontier',

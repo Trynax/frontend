@@ -30,24 +30,11 @@ export type GqlTokenPrice = GetTokenPricesQuery['tokenPrices'][number]
 
 /** Any concrete pool returned by GetPool (Weighted | Stable | Gyro). */
 export type GqlPoolElement = GetPoolQuery['pool'] & {
-  /** Optional — Frontier schema omits gauges; kept for stake UI + test mocks. */
-  staking?: GqlPoolStaking | null
   owner?: string
-  poolCreator?: string
 }
 export type GqlPoolWeighted = Extract<GetPoolQuery['pool'], { __typename: 'GqlPoolWeighted' }>
 export type GqlPoolGyro = Extract<GetPoolQuery['pool'], { __typename: 'GqlPoolGyro' }>
 export type GqlPoolStable = Extract<GetPoolQuery['pool'], { __typename: 'GqlPoolStable' }>
-/** Removed from Frontier schema — kept as never for leftover imports. */
-export type GqlPoolComposableStable = never
-export type GqlPoolQuantAmmWeighted = never
-export type GqlPoolLiquidityBootstrapping = never
-/** Structural stub — LBP pages redirect away on Frontier but hydrate helpers remain. */
-export type GqlPoolLiquidityBootstrappingV3 = {
-  isSeedless?: boolean
-  [key: string]: unknown
-}
-export type GqlPoolFixedPriceLbp = never
 
 // ── Common pool type: union of all pool __typename variants ──
 
@@ -62,69 +49,9 @@ export type GqlPoolMinimal = GetPoolsQuery['pools'][number]
 export type GqlPoolTokenDetail = PoolTokensFragment
 export type GqlNestedPool = NonNullable<PoolTokensFragment['nestedPool']>
 
-// ── Staking types (Frontier schema currently omits staking on pools) ──
-
-export type GqlPoolStaking = {
-  id?: string
-  type?: string | null
-  address?: string
-  chain?: string
-  gauge?: GqlPoolStakingGauge | null
-  aura?: {
-    id?: string
-    apr?: number
-    auraPoolAddress?: string
-    auraPoolId?: string
-    isShutdown?: boolean
-  } | null
-  reliquary?: {
-    levels?: Array<{
-      id?: string
-      apr?: number
-      allocationPoints?: number
-      balance?: string
-      level?: number
-    }> | null
-  } | null
-  vebal?: {
-    id?: string
-    vebalAddress?: string
-  } | null
-}
-export type GqlPoolStakingGauge = {
-  id?: string
-  gaugeAddress?: string
-  version?: number
-  status?: string
-  workingSupply?: string
-  otherGauges?: GqlPoolStakingOtherGauge[] | null
-  rewards?: GqlPoolStakingGaugeReward[] | null
-}
-export type GqlPoolStakingOtherGauge = {
-  id?: string
-  gaugeAddress?: string
-  version?: number
-  status?: string
-  rewards?: GqlPoolStakingGaugeReward[] | null
-}
-export type GqlPoolStakingGaugeReward = {
-  id?: string
-  tokenAddress?: string
-  rewardPerSecond?: string
-}
-
 // ── User balance types ──
 
-export type GqlPoolUserBalance = NonNullable<GetPoolsQuery['pools'][number]['userBalance']> & {
-  stakedBalances?: GqlUserStakedBalance[] | null
-}
-export type GqlUserStakedBalance = {
-  __typename?: 'GqlUserStakedBalance'
-  stakingId: string
-  balance: string
-  balanceUsd: number
-  stakingType: string
-}
+export type GqlPoolUserBalance = NonNullable<GetPoolsQuery['pools'][number]['userBalance']>
 
 // ── Pool event types ──
 
@@ -136,12 +63,6 @@ export type GqlPoolSwapEventV3 = Extract<
   GetPoolEventsQuery['poolEvents'][number],
   { __typename: 'GqlPoolSwapEventV3' }
 >
-/** Cow AMM events are not in the Frontier schema; keep a structural stub for leftover UI. */
-export type GqlPoolSwapEventCowAmm = {
-  __typename: 'GqlPoolSwapEventCowAmm'
-  tokenIn: { address: string; amount: string }
-  tokenOut: { address: string; amount: string }
-}
 
 // ── APR item types ──
 
@@ -187,41 +108,3 @@ export type GqlHook = HookFragment & {
 }
 
 export type Erc4626ReviewData = Erc4626ReviewDataFragment
-
-// ── Hook param types ──
-
-export type StableSurgeHookParams = {
-  __typename: 'StableSurgeHookParams'
-  maxSurgeFeePercentage: string | null
-  surgeThresholdPercentage: string | null
-}
-export type ExitFeeHookParams = {
-  __typename: 'ExitFeeHookParams'
-  exitFeePercentage: string | null
-}
-export type FeeTakingHookParams = {
-  __typename: 'FeeTakingHookParams'
-  addLiquidityFeePercentage: string | null
-  removeLiquidityFeePercentage: string | null
-  swapFeePercentage: string | null
-}
-export type MevTaxHookParams = {
-  __typename: 'MevTaxHookParams'
-  mevTaxThreshold: string | null
-  mevTaxMultiplier: string | null
-  maxMevSwapFeePercentage: string | null
-}
-
-// ── Quant / veBAL / STS / LBP stubs (removed from Frontier documents) ──
-
-export type QuantAmmWeightSnapshot = {
-  timestamp: number
-  weights?: string[] | null
-}
-
-export type GqlVeBalLockSnapshot = never
-export type GqlLBPTopTrade = {
-  value: string
-  address: string
-  timestamp?: number
-}

@@ -1,7 +1,6 @@
 import type {
   GqlNestedPool,
   GqlPoolElement,
-  QuantAmmWeightSnapshot,
 } from '@repo/lib/shared/services/api/graphql-derived-types'
 import {
   GetPoolsQuery,
@@ -83,11 +82,7 @@ export interface PoolsQueryVariables extends GetPoolsQueryVariables {
 export const poolTypeFilters = [
   GqlPoolTypeValues.Weighted,
   GqlPoolTypeValues.Stable,
-  GqlPoolTypeValues.Gyro,
-  GqlPoolTypeValues.CowAmm,
-  GqlPoolTypeValues.Fx,
-  GqlPoolTypeValues.QuantAmmWeighted,
-  'AUTORANGE', // will be mapped to GqlPoolTypeValues.Reclamm
+  'GYRO',
 ] as const
 
 export type PoolFilterType = (typeof poolTypeFilters)[number]
@@ -105,16 +100,11 @@ export function isApiGqlPoolType(type: string): type is ApiGqlPoolType {
   return (API_GQL_POOL_TYPES as readonly string[]).includes(type)
 }
 
-// We need to map toggalable pool types to their corresponding set of GqlPoolTypes.
-// Values not in API_GQL_POOL_TYPES are filtered out before queries hit the API.
+// Map toggleable filter keys to their corresponding Frontier API GqlPoolType values.
 export const POOL_TYPE_MAP: { [key in PoolFilterType]: GqlPoolType[] } = {
   [GqlPoolTypeValues.Weighted]: [GqlPoolTypeValues.Weighted],
   [GqlPoolTypeValues.Stable]: [GqlPoolTypeValues.Stable],
-  [GqlPoolTypeValues.Gyro]: [GqlPoolTypeValues.GyroE],
-  [GqlPoolTypeValues.CowAmm]: [GqlPoolTypeValues.CowAmm],
-  [GqlPoolTypeValues.Fx]: [GqlPoolTypeValues.Fx],
-  [GqlPoolTypeValues.QuantAmmWeighted]: [GqlPoolTypeValues.QuantAmmWeighted],
-  AUTORANGE: [GqlPoolTypeValues.Reclamm],
+  GYRO: [GqlPoolTypeValues.GyroE],
 }
 
 export const poolTagFilters = [
@@ -165,5 +155,3 @@ export enum PoolDisplayType {
   Name = 'name',
   TokenPills = 'token-pills',
 }
-
-export type PoolWithWeightSnapshots = Pool & { weightSnapshots?: QuantAmmWeightSnapshot[] }

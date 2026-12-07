@@ -261,7 +261,7 @@ export const allFakeGqlTokens: GqlToken[] = [
     symbol: 'DAI Polygon',
     decimals: 18,
     chainId: 137,
-    chain: GqlChainValues.Polygon as GqlChain,
+    chain: GqlChainValues.Base,
     logoURI:
       'https://assets-cdn.trustwallet.com/blockchains/ethereum/assets/0x6B175474E89094C44Da98b954EedeAC495271d0F/logo.png',
     priority: 0,
@@ -278,7 +278,7 @@ export const allFakeGqlTokens: GqlToken[] = [
     symbol: 'WPOL',
     decimals: 18,
     chainId: 137,
-    chain: GqlChainValues.Polygon as GqlChain,
+    chain: GqlChainValues.Base,
     logoURI: '',
     priority: 0,
     tradable: false,

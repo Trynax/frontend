@@ -1,6 +1,6 @@
 import { getNativeAssetAddress, getNetworkConfig } from '@repo/lib/config/app.config'
 import { BPT_DECIMALS } from '@repo/lib/modules/pool/pool.constants'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { bn } from '@repo/lib/shared/utils/numbers'
 import { HumanAmount, vaultExtensionAbi_V3 } from '@frontier-fi/sdk'
 import { Address, Log, erc20Abi, formatUnits, parseAbiItem, parseAbi, parseEventLogs } from 'viem'
@@ -12,10 +12,10 @@ import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 
 type ParseProps = {
   receiptLogs: Log[]
-  chain: GqlChain
+  chain: AppChain
   userAddress?: Address
   txValue: bigint
-  getToken: (address: Address, chain: GqlChain) => ApiToken | undefined
+  getToken: (address: Address, chain: AppChain) => ApiToken | undefined
   protocolVersion: ProtocolVersion
 }
 
@@ -209,7 +209,7 @@ function getIncomingLogs(logs: Log[], userAddress?: Address) {
   })
 }
 
-function getIncomingWithdrawals(logs: Log[], chain: GqlChain, userAddress?: Address) {
+function getIncomingWithdrawals(logs: Log[], chain: AppChain, userAddress?: Address) {
   if (!userAddress) return undefined
   const networkConfig = getNetworkConfig(chain)
 

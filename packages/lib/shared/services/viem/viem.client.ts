@@ -1,5 +1,5 @@
 import { createPublicClient, PublicClient } from 'viem'
-import type { GqlChain } from '../api/generated/graphql'
+import type { AppChain } from '../api/graphql-enums'
 import { getNetworkConfig } from '@repo/lib/config/app.config'
 import { chains, chainsByKey } from '@repo/lib/modules/web3/ChainConfig'
 import { Chain } from 'viem'
@@ -11,7 +11,7 @@ function getViemChain(chainId: number): Chain {
   return chain
 }
 
-export function getViemClient(chain: GqlChain): PublicClient {
+export function getViemClient(chain: AppChain): PublicClient {
   const { chainId } = getNetworkConfig(chain)
 
   if (!chainsByKey[chainId]) throw new Error(`Bad configuration for chain: ${chainId}`)

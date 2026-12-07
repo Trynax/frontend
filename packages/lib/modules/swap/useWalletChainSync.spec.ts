@@ -8,7 +8,7 @@ describe('getWalletChainSyncAction', () => {
       false,
       true,
       GqlChainValues.Mainnet,
-      GqlChainValues.Polygon
+      GqlChainValues.Base
     )
 
     expect(action).toBe('reset')
@@ -19,19 +19,14 @@ describe('getWalletChainSyncAction', () => {
       true,
       false,
       GqlChainValues.Mainnet,
-      GqlChainValues.Polygon
+      GqlChainValues.Base
     )
 
     expect(action).toBe('init')
   })
 
   it('syncs chain when already initialized and wallet chain differs', () => {
-    const action = getWalletChainSyncAction(
-      true,
-      true,
-      GqlChainValues.Mainnet,
-      GqlChainValues.Polygon
-    )
+    const action = getWalletChainSyncAction(true, true, GqlChainValues.Mainnet, GqlChainValues.Base)
 
     expect(action).toBe('sync')
   })

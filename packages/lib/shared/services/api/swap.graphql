@@ -44,18 +44,10 @@ query SorGetSwapPaths(
       }
       share
       tokenInAmount
-      tokenInAmount
       tokenOut
       tokenOutAmount
     }
     swapAmount
-    swaps {
-      amount
-      assetInIndex
-      assetOutIndex
-      poolId
-      userData
-    }
     tokenIn
     tokenInAmount
     tokenOut

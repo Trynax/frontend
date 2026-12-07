@@ -7,7 +7,6 @@ export function aUserPoolBalance(...options: Partial<GqlPoolUserBalance>[]): Gql
     totalBalanceUsd: 100,
     walletBalance: '100',
     walletBalanceUsd: 100,
-    stakedBalances: [],
   }
 
   return Object.assign({}, defaultBalance, ...options)

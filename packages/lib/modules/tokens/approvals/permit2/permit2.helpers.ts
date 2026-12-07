@@ -4,7 +4,7 @@ import { Address } from 'viem'
 import { GetTokenFn } from '../../TokensProvider'
 import { AllowedAmountsByTokenAddress, ExpirationByTokenAddress } from './usePermit2Allowance'
 import { TokenAmountIn } from './useSignPermit2'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { isNativeAsset, isWrappedNativeAsset } from '../../token.helpers'
 import { TokenAmount } from '@frontier-fi/sdk'
 
@@ -77,7 +77,7 @@ export function getTokenAddressesForPermit2(tokenAmountsIn?: TokenAmountIn[]): A
   return tokenAmountsIn.map(t => t.address)
 }
 
-export function permit2Address(chain: GqlChain): Address {
+export function permit2Address(chain: AppChain): Address {
   // TODO: Remove ('' as Address) when all chains have permit2 defined to it's not optional anymore
   return getNetworkConfig(chain).contracts.permit2 || ('' as Address)
 }
@@ -94,7 +94,7 @@ export function filterTokensForPermit2({
 }: {
   tokenAmountsIn?: TokenAmountIn[]
   wethIsEth: boolean
-  chain: GqlChain
+  chain: AppChain
 }): TokenAmountIn[] {
   if (!tokenAmountsIn) return []
 

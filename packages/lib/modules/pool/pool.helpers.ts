@@ -469,7 +469,7 @@ export function poolTypeLabel(poolType: PoolFilterType) {
     case GqlPoolTypeValues.Stable:
       return 'Stable'
     // Gyro filter maps to Frontier GYROE pools
-    case GqlPoolTypeValues.Gyro:
+    case 'GYRO':
     case GqlPoolTypeValues.GyroE:
       return 'Concentrated'
     default:

@@ -1,7 +1,7 @@
 import { getNativeAssetAddress, getWrappedNativeAssetAddress } from '@repo/lib/config/app.config'
 import { SupportedChainId } from '@repo/lib/config/config.types'
 import { Address, checksumAddress, isAddress } from 'viem'
-import type { GqlChain } from '../services/api/generated/graphql'
+import type { AppChain } from '../services/api/graphql-enums'
 
 export function isSameAddress(address1: string | undefined, address2: string | undefined): boolean {
   if (!address1 || !address2) return false
@@ -9,14 +9,14 @@ export function isSameAddress(address1: string | undefined, address2: string | u
 }
 
 export function isNativeAsset(
-  chainId: GqlChain | SupportedChainId,
+  chainId: AppChain | SupportedChainId,
   tokenAddress: Address | string
 ) {
   return isSameAddress(getNativeAssetAddress(chainId), tokenAddress)
 }
 
 export function isWrappedNativeAsset(
-  chainId: GqlChain | SupportedChainId,
+  chainId: AppChain | SupportedChainId,
   tokenAddress: Address | string
 ) {
   return isSameAddress(getWrappedNativeAssetAddress(chainId), tokenAddress)

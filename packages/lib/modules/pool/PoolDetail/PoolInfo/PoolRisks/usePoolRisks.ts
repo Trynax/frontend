@@ -1,17 +1,13 @@
 import type { GqlPoolElement } from '@repo/lib/shared/services/api/graphql-derived-types'
 import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
-import { GqlChainValues, GqlHookTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
+import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import {
-  isMetaStable,
   isStable,
   isWeighted,
   isGyro,
   isBoosted,
   hasNestedPools,
   hasHooks,
-  hasHookType,
-  isQuantAmmPool,
-  isAutoRange,
   poolHasRateProviderExternalOracle,
 } from '../../../pool.helpers'
 import { zeroAddress } from 'viem'
@@ -120,13 +116,6 @@ const RISK_CONDITIONS: RiskDefinition[] = [
     condition: pool => isStable(pool.type),
   },
   {
-    key: RiskKey.MetaStable,
-    title: RISK_TITLES[RiskKey.MetaStable],
-    path: `/risks#${RiskKey.MetaStable}`,
-    category: RiskCategory.PoolSpecific,
-    condition: pool => isMetaStable(pool.type),
-  },
-  {
     key: RiskKey.Clp,
     title: RISK_TITLES[RiskKey.Clp],
     path: `/risks#${RiskKey.Clp}`,
@@ -139,20 +128,6 @@ const RISK_CONDITIONS: RiskDefinition[] = [
     path: `/risks#${RiskKey.Boosted}`,
     category: RiskCategory.PoolSpecific,
     condition: pool => !!isBoosted(pool),
-  },
-  {
-    key: RiskKey.QuantAmmWeighted,
-    title: RISK_TITLES[RiskKey.QuantAmmWeighted],
-    path: `/risks#${RiskKey.QuantAmmWeighted}`,
-    category: RiskCategory.PoolSpecific,
-    condition: pool => isQuantAmmPool(pool.type),
-  },
-  {
-    key: RiskKey.AutoRange,
-    title: RISK_TITLES[RiskKey.AutoRange],
-    path: `/risks#${RiskKey.AutoRange}`,
-    category: RiskCategory.PoolSpecific,
-    condition: pool => isAutoRange(pool.type),
   },
 
   // General Network risks
@@ -192,20 +167,6 @@ const RISK_CONDITIONS: RiskDefinition[] = [
     path: `/risks#${RiskKey.Hook}`,
     category: RiskCategory.General,
     condition: pool => hasHooks(pool),
-  },
-  {
-    key: RiskKey.StableSurgeHook,
-    title: RISK_TITLES[RiskKey.StableSurgeHook],
-    path: `/risks#${RiskKey.StableSurgeHook}`,
-    category: RiskCategory.PoolSpecific,
-    condition: pool => hasHookType(pool, GqlHookTypeValues.StableSurge),
-  },
-  {
-    key: RiskKey.MEVCaptureHook,
-    title: RISK_TITLES[RiskKey.MEVCaptureHook],
-    path: `/risks#${RiskKey.MEVCaptureHook}`,
-    category: RiskCategory.PoolSpecific,
-    condition: pool => hasHookType(pool, GqlHookTypeValues.MevTax),
   },
 
   // Pool specific feature risks

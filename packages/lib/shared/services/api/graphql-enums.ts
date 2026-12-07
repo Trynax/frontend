@@ -1,17 +1,17 @@
 /** Runtime constants for GraphQL enum-like union types.
  *  Codegen 6 emits these as `type` unions only (no runtime object),
  *  so we mirror each literal set as a const object for runtime use.
- *
- *  Frontier's API currently exposes a subset of Balancer chains/types.
- *  App-level enums keep the wider historical set for network configs and UI,
- *  while PROJECT_CONFIG.supportedNetworks limits what we send to the API.
  */
 
 import type {
+  GqlChain,
+  GqlHookType,
+  GqlPoolAprItemType,
   GqlPoolEventType,
   GqlPoolOrderBy,
   GqlPoolOrderDirection,
   GqlPoolSnapshotDataRange,
+  GqlPoolType,
   GqlSorSwapType,
 } from './generated/graphql.ts'
 
@@ -19,46 +19,22 @@ export const GqlChainValues = {
   Arbitrum: 'ARBITRUM',
   Avalanche: 'AVALANCHE',
   Base: 'BASE',
-  Gnosis: 'GNOSIS',
-  Hyperevm: 'HYPEREVM',
   Mainnet: 'MAINNET',
   Monad: 'MONAD',
-  Optimism: 'OPTIMISM',
-  Plasma: 'PLASMA',
-  Polygon: 'POLYGON',
   Sepolia: 'SEPOLIA',
 } as const
 
-/** App chain ids (network configs). Superset of the Frontier API `GqlChain` enum. */
-export type AppChain = (typeof GqlChainValues)[keyof typeof GqlChainValues]
+/** App chain ids (network configs). Superset of the Frontier API `GqlChain` enum (adds Arbitrum & Avalanche). */
+export type AppChain = GqlChain | 'ARBITRUM' | 'AVALANCHE'
 
 export const GqlHookTypeValues = {
-  Akron: 'AKRON',
-  DirectionalFee: 'DIRECTIONAL_FEE',
-  ExitFee: 'EXIT_FEE',
-  FeeTaking: 'FEE_TAKING',
-  FixedLbp: 'FIXED_LBP',
-  Lbp: 'LBP',
-  Lottery: 'LOTTERY',
-  MevTax: 'MEV_TAX',
-  NftLiquidityPosition: 'NFTLIQUIDITY_POSITION',
-  Reclamm: 'RECLAMM',
-  StableSurge: 'STABLE_SURGE',
   Unknown: 'UNKNOWN',
-  VeBalDiscount: 'VEBAL_DISCOUNT',
-} as const
+} as const satisfies Record<string, GqlHookType>
 
 export const GqlPoolAprItemTypeValues = {
-  Aura: 'AURA',
   DynamicSwapFee24h: 'DYNAMIC_SWAP_FEE_24H',
-  Fuul: 'FUUL',
   IbYield: 'IB_YIELD',
-  Locking: 'LOCKING',
   Merkl: 'MERKL',
-  Nested: 'NESTED',
-  QuantAmmUplift: 'QUANT_AMM_UPLIFT',
-  Staking: 'STAKING',
-  StakingBoost: 'STAKING_BOOST',
   Surplus: 'SURPLUS',
   Surplus7d: 'SURPLUS_7D',
   Surplus24h: 'SURPLUS_24H',
@@ -67,9 +43,7 @@ export const GqlPoolAprItemTypeValues = {
   SwapFee7d: 'SWAP_FEE_7D',
   SwapFee24h: 'SWAP_FEE_24H',
   SwapFee30d: 'SWAP_FEE_30D',
-  VeBalEmissions: 'VEBAL_EMISSIONS',
-  Voting: 'VOTING',
-} as const
+} as const satisfies Record<string, GqlPoolAprItemType>
 
 export const GqlPoolEventTypeValues = {
   Add: 'ADD',
@@ -99,43 +73,11 @@ export const GqlPoolSnapshotDataRangeValues = {
   ThirtyDays: 'THIRTY_DAYS',
 } as const satisfies Record<string, GqlPoolSnapshotDataRange>
 
-export const GqlPoolStakingGaugeStatusValues = {
-  Active: 'ACTIVE',
-  Killed: 'KILLED',
-  Preferred: 'PREFERRED',
-} as const
-
-export const GqlPoolStakingTypeValues = {
-  Aura: 'AURA',
-  Gauge: 'GAUGE',
-  MasterChef: 'MASTER_CHEF',
-  Reliquary: 'RELIQUARY',
-  VeBal: 'VEBAL',
-} as const
-
-/** Frontier schema omits staking enums; keep app-level literals for legacy helpers. */
-export type GqlPoolStakingType =
-  (typeof GqlPoolStakingTypeValues)[keyof typeof GqlPoolStakingTypeValues]
-
 export const GqlPoolTypeValues = {
-  ComposableStable: 'COMPOSABLE_STABLE',
-  CowAmm: 'COW_AMM',
-  Element: 'ELEMENT',
-  FixedLbp: 'FIXED_LBP',
-  Fx: 'FX',
-  Gyro: 'GYRO',
-  Gyro3: 'GYRO3',
   GyroE: 'GYROE',
-  Investment: 'INVESTMENT',
-  LiquidityBootstrapping: 'LIQUIDITY_BOOTSTRAPPING',
-  MetaStable: 'META_STABLE',
-  PhantomStable: 'PHANTOM_STABLE',
-  QuantAmmWeighted: 'QUANT_AMM_WEIGHTED',
-  Reclamm: 'RECLAMM',
   Stable: 'STABLE',
-  Unknown: 'UNKNOWN',
   Weighted: 'WEIGHTED',
-} as const
+} as const satisfies Record<string, GqlPoolType>
 
 export const GqlSorSwapTypeValues = {
   ExactIn: 'EXACT_IN',

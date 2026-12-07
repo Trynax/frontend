@@ -1,11 +1,4 @@
-import {
-  poolId,
-  wETHAddress,
-  wjAuraAddress,
-  aaveEthAddress,
-  wstEthAddress,
-  poolId2,
-} from '@repo/lib/debug-helpers'
+import { poolId, wETHAddress, wjAuraAddress } from '@repo/lib/debug-helpers'
 import {
   aTokenExpandedMock,
   someGqlTokenMocks,
@@ -16,7 +9,7 @@ import type {
   GqlPoolWeighted,
 } from '@repo/lib/shared/services/api/graphql-derived-types'
 import { GqlChainValues, GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
-import { Address, Hex } from 'viem'
+import { Address } from 'viem'
 
 function getPoolAddress(poolId: string): Address {
   return poolId.slice(0, 42) as Address
@@ -91,21 +84,6 @@ export function aWjAuraWethPoolElementMock(...options: Partial<GqlPoolElement>[]
   })
 }
 
-export function aWeightedV2PoolMock(...options: Partial<GqlPoolElement>[]): GqlPoolElement {
-  const tokens = [
-    aTokenExpandedMock({ address: wstEthAddress }),
-    aTokenExpandedMock({ address: aaveEthAddress }),
-  ]
-
-  return aGqlPoolElementMock({
-    id: poolId2,
-    address: getPoolAddress(poolId2),
-    poolTokens: tokens as unknown as GqlPoolTokenDetail[],
-    protocolVersion: 2,
-    ...Object.assign({}, ...options),
-  })
-}
-
 export function toGqlWeighedPoolMock(poolElement: GqlPoolElement): GqlPoolElement {
   return {
     ...poolElement,
@@ -117,25 +95,4 @@ export function aGqlPoolElementMock(...options: Partial<GqlPoolElement>[]): GqlP
   return baseWeightedPool(
     Object.assign({}, ...options) as Partial<GqlPoolWeighted>
   ) as GqlPoolElement
-}
-
-export function aPhantomStablePoolMock(): GqlPoolElement {
-  const id: Hex = '0x42ed016f826165c2e5976fe5bc3df540c5ad0af700000000000000000000058b'
-  const wstETH: Address = '0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0'
-  const sfrxETH: Address = '0xac3e018457b222d93114458476f3e3416abbe38f'
-  const rETH: Address = '0xae78736cd615f374d3085123a210448e74fc6393'
-
-  const tokens = [
-    aTokenExpandedMock({ address: wstETH }),
-    aTokenExpandedMock({ address: rETH }),
-    aTokenExpandedMock({ address: sfrxETH }),
-  ]
-
-  return aGqlPoolElementMock({
-    id,
-    address: getPoolAddress(id),
-    poolTokens: tokens as unknown as GqlPoolTokenDetail[],
-    type: GqlPoolTypeValues.Stable,
-    protocolVersion: 2,
-  })
 }

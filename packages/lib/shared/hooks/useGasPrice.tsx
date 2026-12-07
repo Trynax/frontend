@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import type { GqlChain } from '../services/api/generated/graphql'
+import type { AppChain } from '../services/api/graphql-enums'
 import { GqlChainValues } from '../services/api/graphql-enums'
 import { getViemClient } from '../services/viem/viem.client'
 import { formatUnits } from 'viem'
@@ -9,7 +9,7 @@ import { Box, HStack, Text } from '@chakra-ui/react'
 import { GasIcon } from '../components/icons/GasIcon'
 import { onlyExplicitRefetch } from '../utils/queries'
 
-function getGasPrice(chain: GqlChain) {
+function getGasPrice(chain: AppChain) {
   const client = getViemClient(chain)
   return client.getGasPrice()
 }
@@ -18,12 +18,12 @@ function formatGasPrice(gasPrice: bigint): string {
   return fNum('integer', formatUnits(gasPrice, 9))
 }
 
-function highGasPriceFor(chain: GqlChain) {
+function highGasPriceFor(chain: AppChain) {
   if (chain === GqlChainValues.Mainnet) return 50
   return 500
 }
 
-export function GasPriceCard({ chain }: { chain: GqlChain }) {
+export function GasPriceCard({ chain }: { chain: AppChain }) {
   const { gasPrice, isHighGasPrice } = useGasPriceQuery(chain)
 
   const gasPriceColor = isHighGasPrice ? 'red.500' : 'grayText'
@@ -41,7 +41,7 @@ export function GasPriceCard({ chain }: { chain: GqlChain }) {
   )
 }
 
-export function useGasPriceQuery(chain: GqlChain) {
+export function useGasPriceQuery(chain: AppChain) {
   const query = useQuery({
     queryKey: ['gasPrice', chain],
     queryFn: () => getGasPrice(chain),

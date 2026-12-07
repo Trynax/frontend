@@ -1,5 +1,5 @@
 import { getNetworkConfig } from '@repo/lib/config/app.config'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { bn } from '@repo/lib/shared/utils/numbers'
 import { useBalance, useConfig } from 'wagmi'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
@@ -7,7 +7,7 @@ import { getBalance } from 'wagmi/actions'
 import { useTokens } from '../tokens/TokensProvider'
 import { useQueries } from '@tanstack/react-query'
 
-export function useHasNativeBalance(chain: GqlChain) {
+export function useHasNativeBalance(chain: AppChain) {
   const { userAddress, isConnected } = useUserAccount()
   const networkConfig = getNetworkConfig(chain)
 
@@ -27,7 +27,7 @@ export function useHasNativeBalance(chain: GqlChain) {
   return balance && !bn(balance.value).isZero()
 }
 
-export function useNativeTokenBalances(chains: GqlChain[]) {
+export function useNativeTokenBalances(chains: AppChain[]) {
   const config = useConfig()
   const { userAddress, isConnected } = useUserAccount()
 
@@ -52,7 +52,7 @@ export function useNativeTokenBalances(chains: GqlChain[]) {
 
 export function useNativeTokenBalancesValues(
   balanceQueries: Array<{ data?: { value: bigint; decimals: number } }>,
-  chains: GqlChain[],
+  chains: AppChain[],
   isConnected: boolean
 ) {
   const { priceFor } = useTokens()

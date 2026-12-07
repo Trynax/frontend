@@ -632,7 +632,10 @@ describe('areEmptyAmounts', () => {
 test('detects pools requiring nested liquidity', () => {
   expect(supportsNestedActions(aWjAuraWethPoolElementMock())).toBeFalsy()
   expect(supportsNestedActions(nestedPoolMock)).toBeFalsy()
-  expect(supportsNestedActions({ ...nestedPoolMock, chain: GqlChainValues.Arbitrum })).toBeTruthy()
+
+  expect(
+    supportsNestedActions({ ...nestedPoolMock, chain: GqlChainValues.Arbitrum as any })
+  ).toBeTruthy()
 })
 
 describe('detects pools requiring recovery removal', () => {
@@ -771,13 +774,12 @@ test('trimDecimals', () => {
 })
 
 test('toPoolState keeps pool type when pool is V3 (it does not call mapPoolType)', () => {
-  // We don't need a real QuantAMM mock as changing the type is enough
-  const quantAMMPool = {
+  const pool = {
     ...getApiPoolMock(usdcUsdtAaveBoosted),
-    type: GqlPoolTypeValues.QuantAmmWeighted,
+    type: GqlPoolTypeValues.GyroE,
   }
 
-  expect(toPoolState(quantAMMPool).type).toEqual(GqlPoolTypeValues.QuantAmmWeighted)
+  expect(toPoolState(pool).type).toEqual(GqlPoolTypeValues.GyroE)
 })
 
 describe('supportsProportionalAddLiquidityKind', () => {
@@ -791,9 +793,9 @@ describe('supportsProportionalAddLiquidityKind', () => {
     expect(supportsProportionalAddLiquidityReasons(pool)).toBeUndefined()
   })
 
-  it('should allow proportional add for other pools (e.g. autoRange)', () => {
+  it('should allow proportional add for gyroE pools (v3)', () => {
     const pool = getApiPoolMock(sDAIWeighted)
-    pool.type = GqlPoolTypeValues.Reclamm
+    pool.type = GqlPoolTypeValues.GyroE
     pool.protocolVersion = 3
 
     expect(supportsProportionalAddLiquidityKind(pool)).toBe(true)
