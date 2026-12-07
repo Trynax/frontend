@@ -276,6 +276,21 @@ export function getErrorFingerprint(
     return 'ExecutionRevertedUnknownReason'
   }
 
+  if (
+    errorMessage.includes('Unexpected KyberSwap router address') ||
+    errorMessage.includes('KyberSwap did not return a router address')
+  ) {
+    return 'KyberUntrustedRouter'
+  }
+
+  if (errorMessage.includes('Unsupported KyberSwap router ABI')) {
+    return 'KyberUnsupportedCalldataAbi'
+  }
+
+  if (errorMessage.includes('KyberSwap calldata verification failed')) {
+    return 'KyberCalldataMismatch'
+  }
+
   return undefined
 }
 
