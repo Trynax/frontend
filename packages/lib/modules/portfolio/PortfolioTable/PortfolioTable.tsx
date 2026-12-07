@@ -30,26 +30,22 @@ import { motion } from 'motion/react'
 import { usePortfolioSorting } from './usePortfolioSorting'
 import { isChainDeprecated } from '../../chains/chain.utils'
 import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
-import { memo, useMemo } from 'react'
+import { memo } from 'react'
 
-const rowProps = (needsLastColumnWider: boolean) => ({
+const tableRowProps = {
   px: ['ms', 'md'],
-  gridTemplateColumns: `32px minmax(320px, 1fr) 220px 126px ${needsLastColumnWider ? '160px' : '140px'}`,
+  gridTemplateColumns: '32px minmax(320px, 1fr) 220px 126px 140px',
   alignItems: 'center',
   gap: { base: 'xxs', xl: 'lg' },
-})
+}
+
+type TableRowProps = typeof tableRowProps
 
 export function PortfolioTable() {
   const { isConnected } = useUserAccount()
   const isFilterVisible = usePortfolioFilterTagsVisible()
   const isMd = useBreakpointValue({ base: false, md: true })
   const { sortedPools, setSorting, currentSortingObj } = usePortfolioSorting()
-
-  const hasStakingBoost = sortedPools.some(pool =>
-    pool.dynamicData?.aprItems?.some(item => item.type === 'STAKING_BOOST')
-  )
-
-  const tableRowProps = useMemo(() => rowProps(hasStakingBoost), [hasStakingBoost])
 
   const {
     selectedNetworks,
@@ -129,10 +125,9 @@ export function PortfolioTable() {
 
         {deprecatedChainPools > 0 && (
           <BalAlert
-            content={`You have ${deprecatedChainPools} affected ${deprecatedChainPools === 1 ? 'position' : 'positions'} on this chains.
-            Please remove your liquidity asap.`}
+            content={`You have ${deprecatedChainPools} affected ${deprecatedChainPools === 1 ? 'position' : 'positions'} on deprecated networks. Please remove your liquidity asap.`}
             status="warning"
-            title={`Mode and Fraxtal are being sunset on ${projectName}`}
+            title={`Deprecated network notice on ${projectName}`}
           />
         )}
 
@@ -207,7 +202,7 @@ const PortfolioTableLoadingGate = memo(function PortfolioTableLoadingGate({
   currentSortingObj: ReturnType<typeof usePortfolioSorting>['currentSortingObj']
   setSorting: ReturnType<typeof usePortfolioSorting>['setSorting']
   sortedPools: ReturnType<typeof usePortfolioSorting>['sortedPools']
-  tableRowProps: ReturnType<typeof rowProps>
+  tableRowProps: TableRowProps
 }) {
   const { isLoadingPortfolio } = usePortfolio()
 
@@ -248,7 +243,7 @@ const LoadedPortfolioTableContent = memo(function LoadedPortfolioTableContent({
   currentSortingObj: ReturnType<typeof usePortfolioSorting>['currentSortingObj']
   setSorting: ReturnType<typeof usePortfolioSorting>['setSorting']
   sortedPools: ReturnType<typeof usePortfolioSorting>['sortedPools']
-  tableRowProps: ReturnType<typeof rowProps>
+  tableRowProps: TableRowProps
 }) {
   return (
     <PaginatedTable

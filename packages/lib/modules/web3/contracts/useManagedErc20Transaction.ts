@@ -8,7 +8,7 @@ import {
   TransactionLabels,
 } from '@repo/lib/modules/transactions/transaction-steps/lib'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
-import { Abi, Address, ContractFunctionArgs, ContractFunctionName } from 'viem'
+import { Abi, Address, ContractFunctionArgs, ContractFunctionName, erc20Abi } from 'viem'
 import {
   usePublicClient,
   useSimulateContract,
@@ -25,19 +25,17 @@ import { useOnTransactionConfirmation } from './useOnTransactionConfirmation'
 import { useOnTransactionSubmission } from './useOnTransactionSubmission'
 import { getWaitForReceiptTimeout } from './wagmi-helpers'
 import { onlyExplicitRefetch } from '@repo/lib/shared/utils/queries'
-import { erc20AbiWithIncreaseApproval } from '@repo/lib/modules/web3/contracts/abi/vebalAbi'
 
-type Erc20AbiWithIncreaseApproval = typeof erc20AbiWithIncreaseApproval
+type Erc20Abi = typeof erc20Abi
 
 export interface ManagedErc20TransactionInput {
   tokenAddress: Address
-  functionName:
-    ContractFunctionName<Erc20AbiWithIncreaseApproval, WriteAbiMutability> | 'increaseApproval' // Edge-case for veBalBpt approval
+  functionName: ContractFunctionName<Erc20Abi, WriteAbiMutability>
   labels: TransactionLabels
   isComplete?: () => boolean
   onTransactionChange: (transaction: ManagedResult) => void
   chainId: SupportedChainId
-  args?: ContractFunctionArgs<Erc20AbiWithIncreaseApproval, WriteAbiMutability> | null
+  args?: ContractFunctionArgs<Erc20Abi, WriteAbiMutability> | null
   enabled: boolean
 }
 
@@ -62,7 +60,7 @@ export function useManagedErc20Transaction({
       USDTs ABI does not exactly follow the erc20ABI so we need its explicit ABI to avoid errors (e.g. calling approve)
       More info: https://github.com/wevm/wagmi/issues/2749#issuecomment-1638200817
     */
-    abi: isUsdt ? usdtAbi : erc20AbiWithIncreaseApproval,
+    abi: isUsdt ? usdtAbi : erc20Abi,
     address: tokenAddress,
     functionName: functionName as ContractFunctionName<any, WriteAbiMutability>,
     // This any is 'safe'. The type provided to any is the same type for args that is inferred via the functionName
@@ -121,7 +119,7 @@ export function useManagedErc20Transaction({
   })
 
   const managedWriteAsync = async (
-    overrideArgs?: ContractFunctionArgs<Erc20AbiWithIncreaseApproval, WriteAbiMutability>
+    overrideArgs?: ContractFunctionArgs<Erc20Abi, WriteAbiMutability>
   ) => {
     if (!simulateQuery.data) return
 

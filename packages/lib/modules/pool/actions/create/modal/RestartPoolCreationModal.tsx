@@ -20,8 +20,7 @@ import type { GqlChain, GqlPoolType } from '@repo/lib/shared/services/api/genera
 import { getPoolTypeLabel } from '@repo/lib/modules/pool/pool.utils'
 import { Address } from 'viem'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
-import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+
 interface RestartPoolCreationModalProps {
   modalTitle?: string
   triggerTitle?: string
@@ -30,9 +29,6 @@ interface RestartPoolCreationModalProps {
   network: GqlChain
   handleRestart: () => void
   isAbsolutePosition?: boolean
-  showBalancerWarning?: boolean
-  showCowAmmWarning?: boolean
-  onOpenForSearchParams?: () => void
 }
 
 export function RestartPoolCreationModal({
@@ -43,25 +39,13 @@ export function RestartPoolCreationModal({
   handleRestart,
   poolAddress,
   isAbsolutePosition,
-  showBalancerWarning,
-  showCowAmmWarning,
 }: RestartPoolCreationModalProps) {
   const { isOpen, onOpen, onClose } = useDisclosure()
-  const router = useRouter()
 
   const handleFormReset = () => {
     handleRestart()
     onClose()
   }
-
-  const handleContinueSetup = () => {
-    if (showCowAmmWarning) router.replace('/create')
-    onClose()
-  }
-
-  useEffect(() => {
-    if (showBalancerWarning || showCowAmmWarning) onOpen()
-  }, [showBalancerWarning, showCowAmmWarning])
 
   return (
     <>
@@ -92,12 +76,7 @@ export function RestartPoolCreationModal({
           <ModalBody pb="lg">
             <VStack>
               {!poolAddress ? (
-                <BeforePoolDeployedWarning
-                  network={network}
-                  poolType={poolType}
-                  showBalancerWarning={showBalancerWarning}
-                  showCowAmmWarning={showCowAmmWarning}
-                />
+                <BeforePoolDeployedWarning network={network} poolType={poolType} />
               ) : (
                 <AfterPoolDeployedWarning
                   network={network}
@@ -122,7 +101,7 @@ export function RestartPoolCreationModal({
                   flex="1"
                   gap="1"
                   minWidth="184px"
-                  onClick={handleContinueSetup}
+                  onClick={onClose}
                   size="lg"
                   variant="tertiary"
                 >
@@ -140,33 +119,16 @@ export function RestartPoolCreationModal({
 interface BeforePoolDeployedWarningProps {
   network: GqlChain
   poolType: GqlPoolType
-  showCowAmmWarning?: boolean
-  showBalancerWarning?: boolean
 }
 
-function BeforePoolDeployedWarning({
-  network,
-  poolType,
-  showCowAmmWarning,
-  showBalancerWarning,
-}: BeforePoolDeployedWarningProps) {
+function BeforePoolDeployedWarning({ network, poolType }: BeforePoolDeployedWarningProps) {
   const poolTypeName = getPoolTypeLabel(poolType)
   const chainName = getChainName(network)
-
-  let deleteProgressReason: string
-
-  if (showCowAmmWarning) {
-    deleteProgressReason = 'to begin creation of a new CoW AMM?'
-  } else if (showBalancerWarning) {
-    deleteProgressReason = 'to begin creation of a new Frontier Finance pool?'
-  } else {
-    deleteProgressReason = 'and start again from scratch?'
-  }
 
   return (
     <Text color="font.primary">
       You have begun the process of creating a new {poolTypeName} pool on the {chainName} network.
-      Are you sure you want to delete all progress {deleteProgressReason}
+      Are you sure you want to delete all progress and start again from scratch?
     </Text>
   )
 }

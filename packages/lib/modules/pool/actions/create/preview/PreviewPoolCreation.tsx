@@ -14,7 +14,6 @@ import { PreviewGyroEclpConfig } from './PreviewGyroEclpConfig'
 import { usePreviewEclpLiquidityProfile } from './usePreviewEclpLiquidityProfile'
 import { isGyroEllipticPool } from '../helpers'
 import { useWatch } from 'react-hook-form'
-import { useProtocolSearchParams } from '../modal/useProtocolSearchParams'
 
 export function PreviewPoolCreation() {
   return (
@@ -47,15 +46,6 @@ function PreviewPoolHeader() {
 
   const gqlPoolType = getGqlPoolType(poolType)
 
-  const { setupCowCreation, showCowAmmWarning, showBalancerWarning } = useProtocolSearchParams({
-    poolType: gqlPoolType,
-  })
-
-  const handleRestart = () => {
-    resetPoolCreationForm()
-    if (showCowAmmWarning) setupCowCreation()
-  }
-
   return (
     <HStack alignItems="center" justifyContent="space-between" w="full">
       <Heading color="font.maxContrast" size="md">
@@ -63,11 +53,9 @@ function PreviewPoolHeader() {
       </Heading>
       <HStack cursor="pointer" spacing="xs" zIndex={1}>
         <RestartPoolCreationModal
-          handleRestart={handleRestart}
+          handleRestart={resetPoolCreationForm}
           network={network}
           poolType={gqlPoolType}
-          showBalancerWarning={showBalancerWarning}
-          showCowAmmWarning={showCowAmmWarning}
         />
         <LearnMoreModal
           buttonLabel="Get help"

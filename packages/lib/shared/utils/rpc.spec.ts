@@ -1,4 +1,4 @@
-import { polygon } from 'viem/chains'
+import { base } from 'viem/chains'
 import { GqlChainValues } from '../services/api/graphql-enums'
 import { drpcUrl, drpcUrlByChainId } from './rpc'
 
@@ -9,5 +9,5 @@ test('drpcUrl', () => {
 
 test('drpcUrlByChainId', () => {
   const privateKey = '1234'
-  expect(drpcUrlByChainId(polygon.id, privateKey)).toBe('https://lb.drpc.live/polygon/1234')
+  expect(drpcUrlByChainId(base.id, privateKey)).toBe('https://lb.drpc.live/base/1234')
 })

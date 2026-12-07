@@ -1,12 +1,8 @@
 import { memo } from 'react'
-import { HStack, Heading, Skeleton, VStack } from '@chakra-ui/react'
-import { TokenIconStack } from '../../../../tokens/TokenIconStack'
-import { TokenStackPopover } from '../../../../tokens/TokenStackPopover'
+import { Heading, Skeleton, VStack } from '@chakra-ui/react'
 import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
 import { usePool } from '../../../PoolProvider'
 import MainAprTooltip from '@repo/lib/shared/components/tooltips/apr-tooltip/MainAprTooltip'
-import { isCowAmmPool } from '../../../pool.helpers'
-import { useGetPoolRewards } from '../../../useGetPoolRewards'
 import FadeInOnView from '@repo/lib/shared/components/containers/FadeInOnView'
 import { LabelWithTooltip } from '@repo/lib/shared/components/tooltips/LabelWithTooltip'
 import { PoolTotalLiquidityDisplay } from '../../PoolTotalLiquidityDisplay'
@@ -15,34 +11,21 @@ type PoolStatsValues = {
   totalLiquidity: string
   volume24h: string
   income24h: string
-  weeklyRewards: string
 }
 
 const MemoizedMainAprTooltip = memo(MainAprTooltip)
 
 export function PoolSnapshotValues() {
-  const { chain, pool, tvl, isLoading: isLoadingPool } = usePool()
+  const { pool, tvl, isLoading: isLoadingPool } = usePool()
   const { toCurrency } = useCurrency()
-
-  const {
-    tokens,
-    weeklyRewards,
-    weeklyRewardsByToken,
-    isLoading: isLoadingTokens,
-  } = useGetPoolRewards(pool)
 
   const poolStatsValues: PoolStatsValues | undefined = pool
     ? {
         totalLiquidity: toCurrency(tvl, { abbreviated: false }),
         volume24h: toCurrency(pool.dynamicData.volume24h, { abbreviated: false }),
-        income24h: isCowAmmPool(pool.type)
-          ? toCurrency(pool.dynamicData.surplus24h, { abbreviated: false })
-          : toCurrency(pool.dynamicData.fees24h, { abbreviated: false }),
-        weeklyRewards: weeklyRewards ? toCurrency(weeklyRewards.toString()) : 'N/A',
+        income24h: toCurrency(pool.dynamicData.fees24h, { abbreviated: false }),
       }
     : undefined
-
-  const incomeLabel = isCowAmmPool(pool.type) ? 'Surplus (24h)' : 'Swap fees (24h)'
 
   return (
     <>
@@ -79,7 +62,7 @@ export function PoolSnapshotValues() {
         <VStack align="flex-start" spacing="xxs" w="full">
           <LabelWithTooltip
             label="APR for LPs"
-            tooltip="The APR for Liquidity Providers (LPs) based on the last 24h performance of the pool. It includes yield from various sources, including swap fees, staking incentives, yield-bearing tokens and Merkl incentives."
+            tooltip="The APR for Liquidity Providers (LPs) based on the last 24h performance of the pool. It includes yield from various sources, including swap fees, yield-bearing tokens and Merkl incentives."
           />
           <MemoizedMainAprTooltip
             aprItems={pool.dynamicData.aprItems}
@@ -98,47 +81,12 @@ export function PoolSnapshotValues() {
       <FadeInOnView scaleUp={false}>
         <VStack align="flex-start" spacing="xxs" w="full">
           <LabelWithTooltip
-            label={incomeLabel}
+            label="Swap fees (24h)"
             tooltip="The swap fees from trades routed through this pool over the last 24 hours from this UI and aggregator partners (like CowSwap). Unlike the daily fee chart, which tracks swap fees since the last UTC midnight, this number always reflects a full 24 hour period."
           />
 
           {poolStatsValues ? (
             <Heading size="h4">{poolStatsValues.income24h}</Heading>
-          ) : (
-            <Skeleton height="28px" w="100px" />
-          )}
-        </VStack>
-      </FadeInOnView>
-      <FadeInOnView scaleUp={false}>
-        <VStack align="flex-start" spacing="xxs" w="full">
-          <LabelWithTooltip
-            label="Weekly incentives"
-            tooltip="The weekly liquidity mining incentives for this pool. It includes incentives from the Frontier Finance Protocol and from unaffiliated third parties. Users must stake to get these."
-          />
-          {poolStatsValues ? (
-            <HStack>
-              <Heading size="h4">
-                {isLoadingTokens ? (
-                  <Skeleton height="8" width="28" />
-                ) : (
-                  poolStatsValues.weeklyRewards
-                )}
-              </Heading>
-              <TokenStackPopover
-                chain={chain}
-                headerText="Weekly incentives for stakers"
-                rewardsByToken={weeklyRewardsByToken}
-                tokens={tokens}
-              >
-                <TokenIconStack
-                  chain={chain}
-                  disablePopover
-                  isLoading={isLoadingTokens}
-                  size={20}
-                  tokens={tokens}
-                />
-              </TokenStackPopover>
-            </HStack>
           ) : (
             <Skeleton height="28px" w="100px" />
           )}

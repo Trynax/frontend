@@ -53,7 +53,7 @@ it('supportsNestedActions', () => {
       // Chain with nested actions enabled by default
       {
         ...fakeNestedPool('0xdacf5fa19b1f720111609043ac67a9818262850c000000000000000000000635'),
-        chain: GqlChainValues.Gnosis,
+        chain: GqlChainValues.Arbitrum,
       }
     )
   ).toBeTruthy()

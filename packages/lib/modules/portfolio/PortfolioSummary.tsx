@@ -31,18 +31,11 @@ const commonNoisyCardProps: { contentProps: BoxProps; cardProps: BoxProps } = {
 }
 
 export function PortfolioSummary() {
-  const {
-    portfolioData,
-    totalFiatClaimableBalance,
-    protocolRewardsBalance,
-    isLoadingPortfolio,
-    isLoadingClaimableRewards,
-  } = usePortfolio()
+  const { portfolioData, totalFiatClaimableBalance, isLoadingPortfolio } = usePortfolio()
 
   const { toCurrency } = useCurrency()
 
   const totalBalance = portfolioData?.userTotalBalance?.toNumber()
-  const totalClaimableBalance = totalFiatClaimableBalance.plus(protocolRewardsBalance)
 
   return (
     <Box width="full">
@@ -88,11 +81,11 @@ export function PortfolioSummary() {
               Claimable incentives
             </Heading>
 
-            {isLoadingPortfolio || isLoadingClaimableRewards ? (
+            {isLoadingPortfolio ? (
               <Skeleton height="10" w="36" />
             ) : (
               <Heading size="lg" variant="special">
-                {toCurrency(totalClaimableBalance)}
+                {toCurrency(totalFiatClaimableBalance)}
               </Heading>
             )}
           </NoisyCard>

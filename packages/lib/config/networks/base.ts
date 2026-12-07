@@ -2,7 +2,6 @@ import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { NetworkConfig } from '../config.types'
 import { convertHexToLowerCase } from '@repo/lib/shared/utils/objects'
 import { AddressProvider, ChainId, PERMIT2 } from '@frontier-fi/sdk'
-import { zeroAddress } from 'viem'
 import { base } from 'viem/chains'
 
 const chainId = ChainId.BASE
@@ -19,7 +18,6 @@ const networkConfig: NetworkConfig = {
   },
   tokens: {
     addresses: {
-      bal: '0x4158734d47fc9692176b5085e0f52ee0da5d47f1',
       wNativeAsset: '0x4200000000000000000000000000000000000006',
     },
     nativeAsset: {
@@ -48,26 +46,14 @@ const networkConfig: NetworkConfig = {
     multicall2: '0xca11bde05977b3631167028862be2a173976ca11',
     balancer: {
       vaultV3: AddressProvider.Vault(chainId),
-      minter: zeroAddress,
       vaultAdminV3: AddressProvider.VaultAdmin(chainId),
       router: AddressProvider.Router(chainId),
       batchRouter: AddressProvider.BatchRouter(chainId),
       compositeLiquidityRouterBoosted: AddressProvider.CompositeLiquidityRouter(chainId),
-      bCoWFactory: undefined,
     },
     permit2: PERMIT2[chainId],
-    merkl: {
-      claims: '0x3Ef3D8bA38EBe18DB133cEc108f4D14CE00Dd9Ae',
-    },
   },
   pools: convertHexToLowerCase({ supportsNestedActions: false }),
-  layerZeroChainId: 184,
-  lbps: {
-    collateralTokens: [
-      '0x4200000000000000000000000000000000000006', // WETH
-      '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', // USDC
-    ],
-  },
 }
 
 export default networkConfig

@@ -11,17 +11,6 @@ export const LS_KEYS = {
     EnableTxBundling: 'userSettings.EnableTxBundling',
     EnableTestnets: 'userSettings.EnableTestnets',
   },
-  CrossChainSync: {
-    TempSyncingNetworks: 'сrossChainSync.tempSyncingNetworks',
-    SyncTxHashes: 'сrossChainSync.syncTxHashes',
-  },
-  LbpConfig: {
-    SaleStructure: 'lbpConfig.saleStructure',
-    ProjectInfo: 'lbpConfig.projectInfo',
-    StepIndex: 'lbpConfig.stepIndex',
-    PoolAddress: 'lbpConfig.poolAddress',
-    IsMetadataSaved: 'lbpConfig.isMetadataSaved',
-  },
   PoolCreation: {
     Form: 'poolCreation.form',
     StepIndex: 'poolCreation.stepIndex',

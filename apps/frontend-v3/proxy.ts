@@ -9,7 +9,6 @@ function extractRouteChainSlug(pathname: string): string | null {
 
   if (root === 'pools' && segments.length >= 4) return chainSegment
   if (root === 'swap' && segments.length >= 2) return chainSegment
-  if (root === 'portfolio' && segments.length === 2) return chainSegment
 
   return null
 }
@@ -61,6 +60,5 @@ export const config = {
     },
     '/pools/:chain/:variant/:id/:rest*',
     '/swap/:chain/:rest*',
-    '/portfolio/:chain',
   ],
 }

@@ -1,10 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { AppChain, GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
-import { getNetworkConfig } from './index'
+import networkConfigs, { getNetworkConfig } from './index'
 
 describe('getNetworkConfig', () => {
-  it('resolves a config for every supported chain', () => {
-    const chains = Object.values(GqlChainValues)
+  it('resolves a config for every configured chain', () => {
+    const chains: AppChain[] = [
+      GqlChainValues.Mainnet,
+      GqlChainValues.Base,
+      GqlChainValues.Monad,
+      GqlChainValues.Sepolia,
+      GqlChainValues.Arbitrum,
+      GqlChainValues.Avalanche,
+    ]
+
+    expect(Object.keys(networkConfigs).sort()).toEqual([...chains].sort())
 
     for (const chain of chains) {
       const config = getNetworkConfig(chain)

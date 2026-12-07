@@ -3,7 +3,7 @@ import type { GqlChain } from '../shared/services/api/generated/graphql'
 import type { AppChain } from '../shared/services/api/graphql-enums'
 import { chains } from '@repo/lib/modules/web3/ChainConfig'
 import { SupportedWrapHandler } from '../modules/swap/swap.types'
-import { PartnerVariant, PoolDisplayType, PoolFilterType } from '../modules/pool/pool.types'
+import { PoolDisplayType, PoolFilterType } from '../modules/pool/pool.types'
 import { AppLink } from '../shared/components/navs/useNav'
 import { FooterAttribution, LinkSection } from '../shared/components/navs/footer.types'
 import { NetworkConfigs } from './networks'
@@ -16,14 +16,9 @@ type TokenInfo = {
 }
 export interface TokensConfig {
   addresses: {
-    bal: Address
     wNativeAsset: Address
-    auraBal?: Address
-    veBalBpt?: Address
   }
   nativeAsset: TokenInfo
-  stakedAsset?: TokenInfo
-  loopedAsset?: TokenInfo
   supportedWrappers?: {
     baseToken: Address
     wrappedToken: Address
@@ -51,19 +46,8 @@ export interface ContractsConfig {
     router?: Address
     batchRouter?: Address
     compositeLiquidityRouterBoosted?: Address
-    minter: Address
-    bCoWFactory?: Address
   }
-  merkl?: {
-    claims: Address
-  }
-  feeDistributor?: Address
-  veDelegationProxy?: Address
-  veBAL?: Address
   permit2?: Address
-  omniVotingEscrow?: Address
-  gaugeWorkingBalanceHelper?: Address
-  gaugeController?: Address
 }
 
 export interface PoolsConfig {
@@ -92,34 +76,12 @@ export interface NetworkConfig {
   contracts: ContractsConfig
   minConfirmations?: number
   pools: PoolsConfig
-  layerZeroChainId?: number
-  supportsVeBalSync?: boolean
-  lbps?: {
-    collateralTokens: string[]
-  }
-  hasAura?: boolean
-  snapshot?: {
-    contractAddress: Address
-    delegateAddress: Address
-    id: `0x${string}`
-  }
 }
 
 export interface Config {
   appEnv: 'dev' | 'test' | 'prod'
   apiUrl: string
   networks: NetworkConfigs
-}
-
-export interface Banners {
-  headerSrc: string
-  footerSrc: string
-}
-
-type VariantConfig = {
-  [key in PartnerVariant]: {
-    banners?: Banners
-  }
 }
 
 type OptionsConfig = {
@@ -142,38 +104,6 @@ type Links = {
   legalLinks: AppLink[]
 }
 
-type PartnerCard = {
-  backgroundImage: string
-  bgColor: string
-  ctaText: string
-  ctaUrl: string
-  description: string
-  iconName: string
-  title: string
-  externalLink?: boolean
-}
-
-export type PromoItem = {
-  id: number
-  icon: string
-  label: string
-  title: string
-  description: string
-  buttonText?: string
-  buttonLink?: string
-  linkText?: string
-  linkURL?: string
-  linkExternal?: boolean
-  bgImageActive?: {
-    directory: string
-    imgName: string
-  }
-  bgImageInactive?: {
-    directory: string
-    imgName: string
-  }
-}
-
 export interface ProjectConfig {
   projectId: 'frontier'
   projectUrl: string
@@ -189,8 +119,6 @@ export interface ProjectConfig {
   poolSymbolPrefix: string
   acceptedPoliciesVersion: number | undefined
   supportedNetworks: GqlChain[]
-  corePoolId?: string // this prop is used to adjust the color of the SparklesIcon
-  variantConfig?: VariantConfig
   defaultNetwork: GqlChain
   ensNetwork: GqlChain
   delegateOwner: Address
@@ -200,11 +128,8 @@ export interface ProjectConfig {
     linkSections: LinkSection[]
     attribution?: FooterAttribution
   }
-  cowSupportedNetworks: AppChain[]
   networksForProtocolStats?: GqlChain[]
-  partnerCards?: PartnerCard[]
   merklRewardsChains: GqlChain[]
-  promoItems?: PromoItem[]
   /** KyberSwap Aggregator API integration (used by the Add Liquidity Zap tab) */
   kyberswap?: {
     /** Sent as the `x-client-id` header and the onchain `source` tag */

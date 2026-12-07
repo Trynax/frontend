@@ -5,7 +5,7 @@ export const staBALv2Nested: PoolExample = {
   name: 'staBAL3-WETH-WBTC-BPT',
   description: 'V2 Nested supporting nested actions (default)',
   poolId: '0x66888e4f35063ad8bb11506a6fde5024fb4f1db0000100000000000000000053',
-  poolChain: GqlChainValues.Gnosis,
+  poolChain: GqlChainValues.Arbitrum,
   version: 2,
 }
 

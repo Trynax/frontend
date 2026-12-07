@@ -28,15 +28,7 @@ describe('tryGetChainSlug, tryGetSupportedChainSlug & getChainSlug', () => {
     expect(tryGetSupportedChainSlug(ChainSlug.Monad)).toBe(GqlChainValues.Monad)
     expect(tryGetSupportedChainSlug(ChainSlug.Sepolia)).toBe(GqlChainValues.Sepolia)
 
-    for (const unsupportedLegacySlug of [
-      ChainSlug.Arbitrum,
-      ChainSlug.Polygon,
-      ChainSlug.Optimisim,
-      ChainSlug.Gnosis,
-      ChainSlug.Avalanche,
-      ChainSlug.HyperEVM,
-      ChainSlug.Plasma,
-    ]) {
+    for (const unsupportedLegacySlug of [ChainSlug.Arbitrum, ChainSlug.Avalanche]) {
       expect(tryGetSupportedChainSlug(unsupportedLegacySlug)).toBeUndefined()
     }
   })

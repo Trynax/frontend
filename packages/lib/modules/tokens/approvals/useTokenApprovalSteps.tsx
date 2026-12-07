@@ -20,7 +20,7 @@ import {
   getRequiredTokenApprovals,
   isTheApprovedAmountEnough,
 } from './approval-rules'
-import { isVeBalBtpAddress, requiresDoubleApproval } from '../token.helpers'
+import { requiresDoubleApproval } from '../token.helpers'
 import { ErrorWithCauses } from '@repo/lib/shared/utils/errors'
 import { useStepsTransactionState } from '@repo/lib/modules/transactions/transaction-steps/useStepsTransactionState'
 
@@ -179,7 +179,7 @@ export function useTokenApprovalSteps({
 
     const props: ManagedErc20TransactionInput = {
       tokenAddress,
-      functionName: isVeBalBtpAddress(tokenAddress) ? 'increaseApproval' : 'approve',
+      functionName: 'approve',
       labels,
       isComplete,
       chainId: getChainId(chain),

@@ -2,14 +2,9 @@ import { AppChain, GqlChainValues } from '@repo/lib/shared/services/api/graphql-
 import { NetworkConfig } from '../config.types'
 import arbitrum from './arbitrum'
 import avalanche from './avalanche'
-import gnosis from './gnosis'
 import mainnet from './mainnet'
-import polygon from './polygon'
-import optimism from './optimism'
 import base from './base'
 import sepolia from './sepolia'
-import hyperevm from './hyperevm'
-import plasma from './plasma'
 import monad from './monad'
 export type { AppChain as GqlChainValues }
 export type NetworkConfigs = Partial<Record<AppChain, NetworkConfig>>
@@ -18,13 +13,8 @@ const networkConfigs: NetworkConfigs = {
   [GqlChainValues.Arbitrum]: arbitrum,
   [GqlChainValues.Avalanche]: avalanche,
   [GqlChainValues.Base]: base,
-  [GqlChainValues.Gnosis]: gnosis,
   [GqlChainValues.Mainnet]: mainnet,
-  [GqlChainValues.Polygon]: polygon,
-  [GqlChainValues.Optimism]: optimism,
   [GqlChainValues.Sepolia]: sepolia,
-  [GqlChainValues.Hyperevm]: hyperevm,
-  [GqlChainValues.Plasma]: plasma,
   [GqlChainValues.Monad]: monad,
 }
 

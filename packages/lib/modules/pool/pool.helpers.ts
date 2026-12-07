@@ -1,8 +1,6 @@
 import { getChainId, getChainName, getNetworkConfig } from '@repo/lib/config/app.config'
 import type {
   GqlPoolBase,
-  GqlPoolStakingGauge,
-  GqlPoolStakingOtherGauge,
   GqlPoolTokenDetail,
 } from '@repo/lib/shared/services/api/graphql-derived-types'
 import { HookFragment } from '@repo/lib/shared/services/api/generated/graphql'
@@ -19,7 +17,6 @@ import { isEmpty, isNil } from 'lodash'
 import { Address, getAddress, parseUnits, zeroAddress } from 'viem'
 import { BPT_DECIMALS } from './pool.constants'
 import { isChainDeprecated } from '../chains/chain.utils'
-import { ClaimablePool } from './actions/claim/ClaimProvider'
 import {
   getUserTotalBalanceInt,
   getUserWalletBalance,
@@ -258,27 +255,6 @@ export function isNotSupported(pool: Pool) {
 
   // replacement for 'nestingType' in pool && pool.nestingType === 'HAS_ONLY_PHANTOM_BPT'
   return numTokensWithNestedPool === tokens.length && tokens.length > 0
-}
-
-/**
- * Returns true if the gauge is claimable within this UI. We don't support
- * claiming for v1 gauges on child-chains because they are deprecated and don't
- * conform to the the same interface as v1 gauges on mainnet and v2 gauges on child-chains.
- * Frontier has no gauges — always false.
- */
-export function isClaimableGauge(
-  _gauge: GqlPoolStakingGauge | GqlPoolStakingOtherGauge,
-  _chain: GqlChain | number
-): boolean {
-  return false
-}
-
-/**
- * Returns all gauge addresses for a pool that are claimable.
- * Frontier has no gauges — always empty.
- */
-export function allClaimableGaugeAddressesFor(_pool: ClaimablePool): Address[] {
-  return []
 }
 
 export function hasReviewedRateProvider(token: GqlPoolTokenDetail | any): boolean {

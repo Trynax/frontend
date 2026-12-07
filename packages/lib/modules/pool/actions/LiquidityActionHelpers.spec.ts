@@ -632,7 +632,7 @@ describe('areEmptyAmounts', () => {
 test('detects pools requiring nested liquidity', () => {
   expect(supportsNestedActions(aWjAuraWethPoolElementMock())).toBeFalsy()
   expect(supportsNestedActions(nestedPoolMock)).toBeFalsy()
-  expect(supportsNestedActions({ ...nestedPoolMock, chain: GqlChainValues.Gnosis })).toBeTruthy()
+  expect(supportsNestedActions({ ...nestedPoolMock, chain: GqlChainValues.Arbitrum })).toBeTruthy()
 })
 
 describe('detects pools requiring recovery removal', () => {

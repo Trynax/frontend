@@ -1,6 +1,6 @@
 import { Address, isAddress, zeroAddress } from 'viem'
 import { useReadContract } from 'wagmi'
-import { reClammPoolAbi } from '@repo/lib/modules/web3/contracts/abi/generated'
+import { hookFlagsAbi } from '@repo/lib/modules/web3/contracts/abi/HookFlagsAbi'
 import { getChainId } from '@repo/lib/config/app.config'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
 
@@ -10,7 +10,7 @@ export const usePoolHooksContract = (address: string | undefined, network: GqlCh
 
   const { data: hookFlags } = useReadContract({
     address: address as Address,
-    abi: reClammPoolAbi,
+    abi: hookFlagsAbi,
     functionName: 'getHookFlags',
     args: [],
     chainId: getChainId(network),

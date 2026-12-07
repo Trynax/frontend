@@ -4,7 +4,6 @@ import { erc20Abi } from 'viem'
 import { vaultExtensionAbi_V3 } from '@frontier-fi/sdk'
 import { useReadContracts, useReadContract } from 'wagmi'
 import {
-  reClammPoolAbi,
   balancerV3WeightedPoolAbi,
   balancerV3StablePoolAbi,
   gyroEclpPoolAbi,
@@ -13,7 +12,7 @@ import { usePoolCreationForm } from './PoolCreationFormProvider'
 import { getCreatePathParams } from './getCreatePathParams'
 import { useParams } from 'next/navigation'
 import { getChainId, getVaultV3Address } from '@repo/lib/config/app.config'
-import { isStablePool, isWeightedPool, isAutoRangePool, isGyroEllipticPool } from './helpers'
+import { isStablePool, isWeightedPool, isGyroEllipticPool } from './helpers'
 import { formatUnits } from 'viem'
 import { PERCENTAGE_DECIMALS, WeightedPoolStructure } from './constants'
 import { PoolCreationToken } from './types'
@@ -66,7 +65,6 @@ export function useUninitializedPool() {
   const chainId = networkParam ? getChainId(networkParam) : undefined
   const isStablePoolType = poolTypeParam && isStablePool(poolTypeParam)
   const isWeightedPoolType = poolTypeParam && isWeightedPool(poolTypeParam)
-  const isAutoRangePoolType = poolTypeParam && isAutoRangePool(poolTypeParam)
   const isGyroEclpType = poolTypeParam && isGyroEllipticPool(poolTypeParam)
 
   const areAllParamsDefined = !!networkParam && !!poolTypeParam && !!poolAddressParam
@@ -214,14 +212,6 @@ export function useUninitializedPool() {
       query: { enabled: isStablePoolType && shouldHydratePoolCreationForm },
     })
 
-  const { data: autoRangeConfig, isLoading: isLoadingAutoRangeConfig } = useReadContract({
-    address: poolAddressParam,
-    abi: reClammPoolAbi,
-    functionName: 'getReClammPoolImmutableData',
-    chainId,
-    query: { enabled: isAutoRangePoolType && shouldHydratePoolCreationForm },
-  })
-
   const { data: eclpParams, isLoading: isLoadingEclpParams } = useReadContract({
     address: poolAddressParam,
     abi: gyroEclpPoolAbi,
@@ -261,7 +251,6 @@ export function useUninitializedPool() {
 
     const hasRequiredWeightedInfo = !isWeightedPoolType || !!normalizedWeights
     const hasRequiredStableInfo = !isStablePoolType || !!amplificationParameter
-    const hasRequiredAutoRangeInfo = !isAutoRangePoolType || !!autoRangeConfig
     const hasRequiredEclpInfo = !isGyroEclpType || !!eclpParams
 
     if (
@@ -278,7 +267,6 @@ export function useUninitializedPool() {
       !poolHooksContract ||
       !hasRequiredWeightedInfo ||
       !hasRequiredStableInfo ||
-      !hasRequiredAutoRangeInfo ||
       !hasRequiredEclpInfo
     ) {
       return undefined
@@ -302,26 +290,6 @@ export function useUninitializedPool() {
     }
   }, [amplificationParameterRes, poolTokens, eclpParams, isGyroEclpType])
 
-  const autoRangeFormData = useMemo(() => {
-    if (!autoRangeConfig || !isAutoRangePoolType) return undefined
-
-    const {
-      initialMinPrice,
-      initialTargetPrice,
-      initialMaxPrice,
-      initialDailyPriceShiftExponent,
-      initialCenterednessMargin,
-    } = autoRangeConfig
-
-    return {
-      initialMinPrice: formatUnits(initialMinPrice, 18),
-      initialTargetPrice: formatUnits(initialTargetPrice, 18),
-      initialMaxPrice: formatUnits(initialMaxPrice, 18),
-      priceShiftDailyRate: formatUnits(initialDailyPriceShiftExponent, PERCENTAGE_DECIMALS),
-      centerednessMargin: formatUnits(initialCenterednessMargin, PERCENTAGE_DECIMALS),
-    }
-  }, [autoRangeConfig, isAutoRangePoolType])
-
   const eclpFormData = useMemo(() => {
     if (!eclpParams || !isGyroEclpType) return undefined
     const alpha = formatUnits(eclpParams[0].alpha, 18)
@@ -343,12 +311,10 @@ export function useUninitializedPool() {
     isLoadingPoolTokenDetails ||
     isLoadingAmplificationParameter ||
     isLoadingWeights ||
-    isLoadingAutoRangeConfig ||
     isLoadingEclpParams
 
   return {
     poolFormData,
-    autoRangeFormData,
     eclpFormData,
     isLoadingPool,
     shouldHydratePoolCreationForm,

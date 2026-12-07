@@ -19,16 +19,6 @@ import {
   PoolActivityViewTypeProvider,
   usePoolActivityViewType,
 } from '../PoolActivityViewType/usePoolActivityViewType'
-import {
-  differenceInDays,
-  differenceInHours,
-  isWithinInterval,
-  secondsToMilliseconds,
-} from 'date-fns'
-import { now } from '@repo/lib/shared/utils/time'
-import { usePool } from '../../PoolProvider'
-import { isV3LBP } from '../../pool.helpers'
-import { LbpV3 } from '@repo/lib/modules/pool/pool.types'
 
 export function PoolActivity() {
   return (
@@ -41,8 +31,6 @@ export function PoolActivity() {
 }
 
 function Content() {
-  const { pool } = usePool()
-
   const {
     transactionsLabel,
     activeTab,
@@ -76,42 +64,8 @@ function Content() {
     },
   }
 
-  const { dataSize } = usePoolActivity()
-
-  const title = isV3LBP(pool)
-    ? `${dataSize} transaction${dataSize !== 1 ? 's' : ''}`
-    : 'Pool activity'
-
-  let subtitle = transactionsLabel
-
-  if (isV3LBP(pool)) {
-    const lbpPool = pool as LbpV3
-    const currentTime = now()
-
-    if (
-      isWithinInterval(currentTime, {
-        start: secondsToMilliseconds(lbpPool.startTime),
-        end: secondsToMilliseconds(lbpPool.endTime),
-      })
-    ) {
-      const daysDiff = differenceInDays(currentTime, secondsToMilliseconds(lbpPool.startTime))
-      subtitle = `In last ${daysDiff} days`
-    } else {
-      const daysDiff = differenceInDays(
-        secondsToMilliseconds(lbpPool.endTime),
-        secondsToMilliseconds(lbpPool.startTime)
-      )
-
-      const hoursDiff =
-        differenceInHours(
-          secondsToMilliseconds(lbpPool.endTime),
-          secondsToMilliseconds(lbpPool.startTime)
-        ) -
-        daysDiff * 24
-
-      subtitle = `During ${daysDiff} days ${hoursDiff > 0 ? hoursDiff + ' hours' : ''} LBP period`
-    }
-  }
+  const title = 'Pool activity'
+  const subtitle = transactionsLabel
 
   return (
     <Card role="group">
@@ -142,17 +96,15 @@ function Content() {
             ))}
         </VStack>
         <HStack>
-          {!isV3LBP(pool) && (
-            <ButtonGroup
-              currentOption={activeTab}
-              groupId="pool-activity"
-              onChange={option => {
-                setActiveTab(option)
-              }}
-              options={tabsList}
-              size="xxs"
-            />
-          )}
+          <ButtonGroup
+            currentOption={activeTab}
+            groupId="pool-activity"
+            onChange={option => {
+              setActiveTab(option)
+            }}
+            options={tabsList}
+            size="xxs"
+          />
           <PoolActivityViewType />
           <Box borderRadius="full" h="34px" shadow={isChartView ? '2xl' : 'none'} w="34px">
             <IconButton

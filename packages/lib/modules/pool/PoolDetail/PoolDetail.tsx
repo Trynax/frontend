@@ -10,7 +10,6 @@ import PoolMyLiquidity from './PoolMyLiquidity'
 import { PoolStatsLayout } from './PoolStats/PoolStatsLayout'
 import { PoolHeader } from './PoolHeader/PoolHeader'
 import { PoolAlerts } from '../alerts/PoolAlerts'
-import { ClaimProvider } from '../actions/claim/ClaimProvider'
 import PoolUserEvents from './PoolUserEvents/PoolUserEvents'
 import { DefaultPageContainer } from '@repo/lib/shared/components/containers/DefaultPageContainer'
 import { PoolActivity } from './PoolActivity/PoolActivity'
@@ -39,29 +38,27 @@ export function PoolDetail() {
   return (
     <>
       <DefaultPageContainer>
-        <ClaimProvider pools={[pool]}>
-          <VStack spacing="2xl" w="full">
-            <VStack spacing="md" w="full">
-              <PoolAlerts />
-              <PoolHeader />
-              <PoolStatsLayout />
-            </VStack>
-            {(userHasLiquidity || hasPoolEvents) && (
-              <Stack
-                direction={{ base: 'column', xl: 'row' }}
-                justifyContent="stretch"
-                spacing="md"
-                w="full"
-              >
-                <PoolMyLiquidity />
-                <PoolUserEvents userPoolEvents={userPoolEvents} />
-              </Stack>
-            )}
-            <PoolActivity />
-            <PoolComposition />
-            <PoolInfoLayout />
+        <VStack spacing="2xl" w="full">
+          <VStack spacing="md" w="full">
+            <PoolAlerts />
+            <PoolHeader />
+            <PoolStatsLayout />
           </VStack>
-        </ClaimProvider>
+          {(userHasLiquidity || hasPoolEvents) && (
+            <Stack
+              direction={{ base: 'column', xl: 'row' }}
+              justifyContent="stretch"
+              spacing="md"
+              w="full"
+            >
+              <PoolMyLiquidity />
+              <PoolUserEvents userPoolEvents={userPoolEvents} />
+            </Stack>
+          )}
+          <PoolActivity />
+          <PoolComposition />
+          <PoolInfoLayout />
+        </VStack>
       </DefaultPageContainer>
     </>
   )

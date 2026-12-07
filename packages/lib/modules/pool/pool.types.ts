@@ -17,35 +17,6 @@ import { Address, Hex } from 'viem'
 import { ApiToken } from '../tokens/token.types'
 
 export type Pool = GqlPoolElement
-/** @deprecated Prefer Pool['staking'] — kept for leftover imports. */
-export type LegacyPoolStaking = NonNullable<Pool['staking']>
-
-/** Legacy LBP shape. Frontier pools do not include these fields. */
-export type LbpV3 = Pool & {
-  startTime: number
-  endTime: number
-  /** Address string in some call sites; token object in others. */
-  projectToken?: any
-  projectTokenIndex: number
-  reserveTokenIndex: number
-  projectTokenRate?: string
-  reserveToken?: any
-  isProjectTokenSwapInBlocked?: boolean
-  topTrades?: Array<{
-    value: string
-    address: string
-    timestamp?: number
-  }>
-  lbpName?: string
-  description?: string
-  website?: string
-  x?: string | null
-  discord?: string | null
-  telegram?: string | null
-  owner?: string
-  poolCreator?: string
-  isSeedless?: boolean
-}
 export type PoolId = Hex
 export type PoolList = GetPoolsQuery['pools']
 export type PoolListItem = PoolList[0]
@@ -77,14 +48,9 @@ export enum BaseVariant {
 
 export type ProtocolVersion = 1 | 2 | 3
 
-// these variants support extra features in project config
-export enum PartnerVariant {
-  cow = 'cow',
-}
+export type PoolVariant = BaseVariant
 
-export type PoolVariant = BaseVariant | PartnerVariant
-
-export type PoolAction = 'add-liquidity' | 'remove-liquidity' | 'stake' | 'unstake'
+export type PoolAction = 'add-liquidity' | 'remove-liquidity'
 
 export interface FetchPoolProps {
   id: string

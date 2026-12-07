@@ -1,5 +1,5 @@
 import { ProjectConfig } from '@repo/lib/config/config.types'
-import { PartnerVariant, PoolDisplayType, PoolFilterType } from '@repo/lib/modules/pool/pool.types'
+import { PoolDisplayType, PoolFilterType } from '@repo/lib/modules/pool/pool.types'
 import { GqlChainValues, GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 
 const hiddenPoolTypes: PoolFilterType[] = [
@@ -28,14 +28,6 @@ export const ProjectConfigFrontier: ProjectConfig = {
     GqlChainValues.Monad,
     GqlChainValues.Sepolia,
   ],
-  variantConfig: {
-    [PartnerVariant.cow]: {
-      banners: {
-        headerSrc: '/images/partners/cow-header.svg',
-        footerSrc: '/images/partners/cow-footer.svg',
-      },
-    },
-  },
   defaultNetwork: GqlChainValues.Mainnet,
   ensNetwork: GqlChainValues.Mainnet,
   delegateOwner: '0xba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1b',
@@ -122,7 +114,4 @@ export const ProjectConfigFrontier: ProjectConfig = {
       href: 'https://maxyz.xyz',
     },
   },
-  cowSupportedNetworks: [],
-  partnerCards: [],
-  promoItems: [],
 }

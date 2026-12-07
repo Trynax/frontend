@@ -7,7 +7,6 @@ import { Box, Skeleton, Flex, Heading, Text } from '@chakra-ui/react'
 import { PropsWithChildren, Suspense } from 'react'
 import Noise from '@repo/lib/shared/components/layout/Noise'
 import { PoolPageStats } from './PoolPageStats'
-import { FeaturedPartners } from './FeaturedPartners'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 import { useSupportedNetworks } from '@repo/lib/modules/chains/useSupportedNetworks'
 import { fNumCustom } from '../../utils/numbers'
@@ -97,9 +96,6 @@ export function PoolsPage({ children, rewardsClaimed24h }: PoolsPageProps) {
           </Box>
         </DefaultPageContainer>
       )}
-      <DefaultPageContainer mb="0" py="0" rounded="2xl">
-        <FeaturedPartners />
-      </DefaultPageContainer>
     </>
   )
 }

@@ -1,6 +1,6 @@
-import { Grid, GridItem, Text, Box, HStack, Link, Divider } from '@chakra-ui/react'
+import { Grid, GridItem, Text, Box, HStack, Link } from '@chakra-ui/react'
 import { usePool } from '../../PoolProvider'
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
 import type {
   GqlPoolAddRemoveEventV3,
@@ -12,8 +12,7 @@ import { TokenIcon } from '@repo/lib/modules/tokens/TokenIcon'
 import { secondsToMilliseconds } from 'date-fns'
 import { ArrowUpRight } from 'lucide-react'
 import { PoolEventItem } from '../../usePoolEvents'
-import { calcTotalStakedBalance, getUserTotalBalance } from '../../user-balance.helpers'
-import { fNum, bn } from '@repo/lib/shared/utils/numbers'
+import { fNum } from '@repo/lib/shared/utils/numbers'
 import { isEmpty } from 'lodash'
 import { getBlockExplorerTxUrl } from '@repo/lib/shared/utils/blockExplorer'
 import { formatDistanceToNowAbbr } from '@repo/lib/shared/utils/time'
@@ -164,7 +163,7 @@ export default function PoolUserEvents({
 }: {
   userPoolEvents: GetPoolEventsQuery['poolEvents']
 }) {
-  const { myLiquiditySectionRef, chain, pool } = usePool()
+  const { myLiquiditySectionRef, chain } = usePool()
   const [height, setHeight] = useState(0)
   const { toCurrency } = useCurrency()
 
@@ -175,34 +174,9 @@ export default function PoolUserEvents({
     }
   }, [])
 
-  const stakedPercentage = useMemo(() => {
-    const totalBalance = getUserTotalBalance(pool)
-    const stakedBalance = calcTotalStakedBalance(pool)
-    const ratio = bn(stakedBalance).div(totalBalance)
-
-    if (stakedBalance === '0') {
-      return fNum('percentage', 0)
-    } else if (ratio.isGreaterThan(0.99999) && ratio.isLessThan(1.00001)) {
-      // to avoid very small rounding errors
-      return fNum('percentage', 1)
-    } else {
-      return fNum('stakedPercentage', ratio)
-    }
-  }, [pool])
-
   return (
     <PoolTransactionsCard
       cardProps={{ h: height }}
-      footer={
-        <>
-          <Divider />
-          <HStack mt="auto" spacing="4">
-            <Text fontSize="0.85rem" variant="secondary">
-              {`${stakedPercentage} staked`}
-            </Text>
-          </HStack>
-        </>
-      }
       hasNoTransactions={isEmpty(userPoolEvents)}
       headerTemplateColumns={GRID_COLUMNS}
       isLoading={false}

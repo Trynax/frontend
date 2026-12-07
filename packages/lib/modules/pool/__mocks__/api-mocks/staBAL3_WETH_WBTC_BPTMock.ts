@@ -16,7 +16,7 @@ export const staBAL3_WETH_WBTC_BPTMock = {
   symbol: 'staBAL3-WETH-WBTC-BPT',
   createTime: 1692369290,
   type: 'WEIGHTED',
-  chain: 'GNOSIS',
+  chain: 'ARBITRUM',
   protocolVersion: 2,
   tags: [],
   hasErc4626: false,
@@ -75,7 +75,7 @@ export const staBAL3_WETH_WBTC_BPTMock = {
   staking: {
     id: '0x9ff4e3925b88b6885083a88c2283a21cd504d3d4',
     type: 'GAUGE',
-    chain: 'GNOSIS',
+    chain: 'ARBITRUM',
     address: '0x9ff4e3925b88b6885083a88c2283a21cd504d3d4',
     gauge: {
       id: '0x9ff4e3925b88b6885083a88c2283a21cd504d3d4',
@@ -104,7 +104,7 @@ export const staBAL3_WETH_WBTC_BPTMock = {
   poolTokens: [
     {
       id: '0x66888e4f35063ad8bb11506a6fde5024fb4f1db0000100000000000000000053-0x2086f52651837600180de173b09470f54ef74910',
-      chain: 'GNOSIS',
+      chain: 'ARBITRUM',
       chainId: 100,
       address: '0x2086f52651837600180de173b09470f54ef74910',
       decimals: 18,
@@ -215,7 +215,7 @@ export const staBAL3_WETH_WBTC_BPTMock = {
     },
     {
       id: '0x66888e4f35063ad8bb11506a6fde5024fb4f1db0000100000000000000000053-0x6a023ccd1ff6f2045c3309768ead9e68f978f6e1',
-      chain: 'GNOSIS',
+      chain: 'ARBITRUM',
       chainId: 100,
       address: '0x6a023ccd1ff6f2045c3309768ead9e68f978f6e1',
       decimals: 18,
@@ -244,7 +244,7 @@ export const staBAL3_WETH_WBTC_BPTMock = {
     },
     {
       id: '0x66888e4f35063ad8bb11506a6fde5024fb4f1db0000100000000000000000053-0x8e5bbbb09ed1ebde8674cda39a0c169401db4252',
-      chain: 'GNOSIS',
+      chain: 'ARBITRUM',
       chainId: 100,
       address: '0x8e5bbbb09ed1ebde8674cda39a0c169401db4252',
       decimals: 8,

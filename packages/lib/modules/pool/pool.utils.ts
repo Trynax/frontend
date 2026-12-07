@@ -19,7 +19,6 @@ import {
   tryGetSupportedChainSlug,
 } from '../chains/chain-slug.utils'
 import { TokenAmountHumanReadable } from '../tokens/token.types'
-import { ClaimablePool } from './actions/claim/ClaimProvider'
 import {
   BaseVariant,
   FetchPoolProps,
@@ -190,24 +189,10 @@ export function getProportionalExitAmountsFromScaledBptIn(
   })
 }
 
-/**
- *
- * @description Returns a map of pool by gauge id
- * @example getPoolsByGaugesMap(pools) => { '0x123': pool1, '0x456': pool2 }
- */
-/** Frontier has no gauges — always empty. */
-export function getPoolsByGaugesMap(_pools: ClaimablePool[]): Record<string, ClaimablePool> {
-  return {}
-}
-
 export function calcPotentialYieldFor(pool: Pool, amountUsd: Numberish): string {
   const [, maxTotalApr] = getTotalApr(pool.dynamicData.aprItems)
 
   return bn(amountUsd).times(maxTotalApr).div(52).toString()
-}
-
-export function getXavePoolLink(chain: string, poolAddress: string) {
-  return `https://app.xave.co/pool/${chain.toLowerCase()}/${poolAddress}`
 }
 
 export function shouldHideSwapFee(_poolType: GqlPoolType) {

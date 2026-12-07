@@ -16,8 +16,13 @@ const defaultChainId = getChainId(defaultChain)
 const spenderAddress = getVaultV3Address(defaultChain)
 const wNativeAddress = getWrappedNativeAssetAddress(defaultChain).toLowerCase() as Address
 
-const secondTokenAddress = (getNetworkConfig(defaultChain).tokens.addresses.bal ??
-  wNativeAddress) as Address
+const secondTokenAddress = (Object.keys(getNetworkConfig(defaultChain).tokens.popularTokens ?? {})
+  .map(address => address.toLowerCase())
+  .find(
+    address =>
+      address !== wNativeAddress &&
+      address !== getNetworkConfig(defaultChain).tokens.nativeAsset.address.toLowerCase()
+  ) ?? wNativeAddress) as Address
 
 function testTokenAllowances(tokenAddresses: Address[]) {
   const { result } = testHook(() =>

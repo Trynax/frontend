@@ -61,10 +61,7 @@ const AAVE_MARKET_NAME_BY_CHAIN: Partial<Record<AppChain, string>> = {
   [GqlChainValues.Monad]: 'proto_monad_v3',
   [GqlChainValues.Sepolia]: 'proto_sepolia_v3',
   [GqlChainValues.Arbitrum]: 'proto_arbitrum_v3',
-  [GqlChainValues.Optimism]: 'proto_optimism_v3',
-  [GqlChainValues.Polygon]: 'proto_polygon_v3',
   [GqlChainValues.Avalanche]: 'proto_avalanche_v3',
-  [GqlChainValues.Gnosis]: 'proto_gnosis_v3',
 }
 
 const AAVE_PRO_HUBS_BY_CHAIN: Partial<
@@ -121,10 +118,7 @@ const EULER_NETWORK_BY_CHAIN: Partial<Record<AppChain, string>> = {
   [GqlChainValues.Base]: 'base',
   [GqlChainValues.Monad]: 'monad',
   [GqlChainValues.Arbitrum]: 'arbitrum',
-  [GqlChainValues.Optimism]: 'optimism',
-  [GqlChainValues.Polygon]: 'polygon',
   [GqlChainValues.Avalanche]: 'avalanche',
-  [GqlChainValues.Gnosis]: 'gnosis',
 }
 
 export function getYieldBearingTokenUrl({
