@@ -16,7 +16,6 @@ import { DefaultPageContainer } from '@repo/lib/shared/components/containers/Def
 import { PoolActivity } from './PoolActivity/PoolActivity'
 import { useUserPoolEvents } from '../useUserPoolEvents'
 import { hasTotalBalance } from '@repo/lib/modules/pool/user-balance.helpers'
-import { RelayerSignatureProvider } from '@repo/lib/modules/relayer/RelayerSignatureProvider'
 
 export function PoolDetail() {
   const { pool } = usePool()
@@ -40,31 +39,29 @@ export function PoolDetail() {
   return (
     <>
       <DefaultPageContainer>
-        <RelayerSignatureProvider>
-          <ClaimProvider pools={[pool]}>
-            <VStack spacing="2xl" w="full">
-              <VStack spacing="md" w="full">
-                <PoolAlerts />
-                <PoolHeader />
-                <PoolStatsLayout />
-              </VStack>
-              {(userHasLiquidity || hasPoolEvents) && (
-                <Stack
-                  direction={{ base: 'column', xl: 'row' }}
-                  justifyContent="stretch"
-                  spacing="md"
-                  w="full"
-                >
-                  <PoolMyLiquidity />
-                  <PoolUserEvents userPoolEvents={userPoolEvents} />
-                </Stack>
-              )}
-              <PoolActivity />
-              <PoolComposition />
-              <PoolInfoLayout />
+        <ClaimProvider pools={[pool]}>
+          <VStack spacing="2xl" w="full">
+            <VStack spacing="md" w="full">
+              <PoolAlerts />
+              <PoolHeader />
+              <PoolStatsLayout />
             </VStack>
-          </ClaimProvider>
-        </RelayerSignatureProvider>
+            {(userHasLiquidity || hasPoolEvents) && (
+              <Stack
+                direction={{ base: 'column', xl: 'row' }}
+                justifyContent="stretch"
+                spacing="md"
+                w="full"
+              >
+                <PoolMyLiquidity />
+                <PoolUserEvents userPoolEvents={userPoolEvents} />
+              </Stack>
+            )}
+            <PoolActivity />
+            <PoolComposition />
+            <PoolInfoLayout />
+          </VStack>
+        </ClaimProvider>
       </DefaultPageContainer>
     </>
   )

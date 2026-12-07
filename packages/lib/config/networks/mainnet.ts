@@ -73,9 +73,7 @@ const networkConfig: NetworkConfig = {
   contracts: {
     multicall2: '0xca11bde05977b3631167028862be2a173976ca11',
     balancer: {
-      vaultV2: zeroAddress,
       vaultV3: AddressProvider.Vault(chainId),
-      relayerV6: zeroAddress,
       minter: zeroAddress,
       vaultAdminV3: AddressProvider.VaultAdmin(chainId),
       router: AddressProvider.Router(chainId),
@@ -88,7 +86,7 @@ const networkConfig: NetworkConfig = {
       claims: '0x3Ef3D8bA38EBe18DB133cEc108f4D14CE00Dd9Ae',
     },
   },
-  pools: convertHexToLowerCase({ issues: {}, supportsNestedActions: false }),
+  pools: convertHexToLowerCase({ supportsNestedActions: false }),
   lbps: {
     collateralTokens: [
       '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', // WETH

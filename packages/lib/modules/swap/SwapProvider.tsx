@@ -7,7 +7,6 @@ import { useDisclosure } from '@chakra-ui/react'
 import { getNetworkConfig } from '@repo/lib/config/app.config'
 import { useNetworkConfig } from '@repo/lib/config/useNetworkConfig'
 import { useMakeVarPersisted } from '@repo/lib/shared/hooks/useMakeVarPersisted'
-import { useVault } from '@repo/lib/shared/hooks/useVault'
 import { LABELS } from '@repo/lib/shared/labels'
 import type { GqlSorSwapType } from '@repo/lib/shared/services/api/generated/graphql'
 import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
@@ -34,13 +33,7 @@ import { NativeWrapHandler } from './handlers/NativeWrap.handler'
 import { SwapHandler } from './handlers/Swap.handler'
 import { useSimulateSwapQuery } from './queries/useSimulateSwapQuery'
 import { sanitizeSwapState } from './swap.helpers'
-import {
-  OSwapAction,
-  SdkSimulateSwapResponse,
-  SimulateSwapResponse,
-  SwapAction,
-  SwapState,
-} from './swap.types'
+import { OSwapAction, SimulateSwapResponse, SwapAction, SwapState } from './swap.types'
 import { useIsPoolSwapUrl } from './useIsPoolSwapUrl'
 import { useSwapSteps } from './useSwapSteps'
 import {
@@ -512,10 +505,7 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
   const validAmountOut =
     isBnParseable(swapState.tokenOut.amount) && bn(swapState.tokenOut.amount).gt(0)
 
-  const protocolVersion =
-    ((simulationQuery.data as SdkSimulateSwapResponse)?.protocolVersion as ProtocolVersion) || 3
-
-  const { vaultAddress } = useVault(protocolVersion)
+  const protocolVersion: ProtocolVersion = 3
 
   const swapAction: SwapAction = useMemo(() => {
     if (isWrapOrUnwrap(swapState.tokenIn.address, swapState.tokenOut.address, selectedChain)) {
@@ -534,7 +524,6 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
   const isWrap = swapAction === 'wrap' || swapAction === 'unwrap'
 
   const { steps, isLoadingSteps } = useSwapSteps({
-    vaultAddress,
     swapState,
     handler,
     simulationQuery,

@@ -40,12 +40,10 @@ const networkConfig: NetworkConfig = {
     multicall2: '0xca11bde05977b3631167028862be2a173976ca11',
     balancer: {
       // Same pattern as other networks: SDK AddressProvider (Frontier Sepolia on frontier-fi/sdk).
-      vaultV2: zeroAddress,
       vaultV3: AddressProvider.Vault(chainId),
       router: AddressProvider.Router(chainId),
       batchRouter: AddressProvider.BatchRouter(chainId),
       compositeLiquidityRouterBoosted: AddressProvider.CompositeLiquidityRouter(chainId),
-      relayerV6: zeroAddress,
       minter: zeroAddress,
       vaultAdminV3: AddressProvider.VaultAdmin(chainId),
       bCoWFactory: undefined,
@@ -53,7 +51,6 @@ const networkConfig: NetworkConfig = {
     permit2: PERMIT2[chainId],
   },
   pools: convertHexToLowerCase({
-    issues: {},
     supportsNestedActions: false,
     disallowNestedActions: [],
   }),

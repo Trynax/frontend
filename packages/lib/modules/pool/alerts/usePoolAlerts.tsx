@@ -1,16 +1,9 @@
-import { getChainId, getNetworkConfig } from '@repo/lib/config/app.config'
+import { getChainId } from '@repo/lib/config/app.config'
 import type { GqlPoolTokenDetail } from '@repo/lib/shared/services/api/graphql-derived-types'
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { useMemo, useState, useCallback } from 'react'
 import { Pool } from '../pool.types'
-import {
-  hasRateProvider,
-  hasReviewedHook,
-  hasReviewedRateProvider,
-  isV2Pool,
-} from '../pool.helpers'
-import { VulnerabilityDataMap } from './pool-issues/PoolIssue.labels'
-import { PoolIssue } from './pool-issues/PoolIssue.type'
+import { hasRateProvider, hasReviewedHook, hasReviewedRateProvider } from '../pool.helpers'
 import { BalAlertProps } from '@repo/lib/shared/components/alerts/BalAlert'
 import { useHook } from '../../hooks/useHook'
 import { usePoolMetadata } from '../metadata/usePoolMetadata'
@@ -26,35 +19,6 @@ export function usePoolAlerts(pool: Pool) {
   const { hooks } = useHook(pool)
   const poolMetadata = usePoolMetadata(pool)
   const { isAnyTokenWithoutPrice, poolWarning } = usePoolTokenPriceWarnings(pool)
-
-  const getNetworkPoolAlerts = (pool: Pool): PoolAlert[] => {
-    const networkPoolsIssues = getNetworkConfig(pool.chain).pools?.issues
-
-    if (!networkPoolsIssues) return []
-
-    const poolIssues: string[] = []
-
-    Object.keys(networkPoolsIssues).forEach(issue => {
-      const poolIds = networkPoolsIssues[issue as PoolIssue]
-
-      if (!poolIds) return
-      if (!poolIds.includes(pool.id)) return
-
-      poolIssues.push(issue)
-    })
-
-    return poolIssues.map(issue => {
-      const vulnerabilityData = VulnerabilityDataMap[issue as PoolIssue]
-
-      return {
-        identifier: issue,
-        content: vulnerabilityData.jsxTitle,
-        learnMoreLink: vulnerabilityData.learnMoreLink,
-        status: 'error',
-        isSoftWarning: false,
-      }
-    })
-  }
 
   const getTokenPoolAlerts = (pool: Pool): PoolAlert[] => {
     // Disable alerts for Sepolia pools
@@ -76,15 +40,6 @@ export function usePoolAlerts(pool: Pool) {
 
     poolTokens?.forEach(token => {
       const priceRateProviderData = token.priceRateProviderData
-
-      if (isV2Pool(pool) && !token.isAllowed) {
-        alerts.push({
-          identifier: `TokenNotAllowed-${token.symbol}`,
-          content: `The token ${token.symbol} is currently not supported.`,
-          status: 'error',
-          isSoftWarning: false,
-        })
-      }
 
       if (!hasRateProvider(token)) {
         return
@@ -289,19 +244,17 @@ export function usePoolAlerts(pool: Pool) {
   }
 
   const allAlerts = useMemo(() => {
-    const networkPoolAlerts = getNetworkPoolAlerts(pool)
     const tokenPoolAlerts = getTokenPoolAlerts(pool)
     const userAlerts = getUserAlerts(pool)
     const poolSpecificAlerts = getPoolAlerts(pool)
 
-    return [...networkPoolAlerts, ...tokenPoolAlerts, ...userAlerts, ...poolSpecificAlerts]
+    return [...tokenPoolAlerts, ...userAlerts, ...poolSpecificAlerts]
   }, [
     pool,
     hooks,
     poolMetadata,
     isAnyTokenWithoutPrice,
     poolWarning,
-    getNetworkPoolAlerts,
     getTokenPoolAlerts,
     getUserAlerts,
     getPoolAlerts,

@@ -1,5 +1,14 @@
 import { TransactionStep } from '@repo/lib/modules/transactions/transaction-steps/lib'
-import { UnstakeParams } from './useClaimAndUnstakeStep'
+
+export type UnstakeParams = {
+  pool?: unknown
+  amount?: bigint
+  gauges?: string[]
+  hasUnclaimedBalRewards?: boolean
+  hasUnclaimedNonBalRewards?: boolean
+  onSuccess?: () => void
+  [key: string]: unknown
+}
 
 /**
  * Frontier has no gauges — unstake steps are empty.
@@ -12,14 +21,4 @@ export function useClaimAndUnstakeSteps(_unstakeParams: UnstakeParams): {
     isLoading: false,
     steps: [],
   }
-}
-
-export function getApprovalAndUnstakeSteps(_args: {
-  claimAndUnstakeStep: TransactionStep
-  minterApprovalStep: TransactionStep
-  relayerApprovalStep: TransactionStep
-  hasUnclaimedBalRewards: boolean
-  shouldBatchTransactions: boolean
-}): TransactionStep[] {
-  return []
 }

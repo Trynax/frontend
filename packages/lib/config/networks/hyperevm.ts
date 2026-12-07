@@ -1,8 +1,6 @@
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { NetworkConfig } from '../config.types'
 import { convertHexToLowerCase } from '@repo/lib/shared/utils/objects'
-import { PoolIssue } from '@repo/lib/modules/pool/alerts/pool-issues/PoolIssue.type'
-import { CSP_ISSUE_POOL_IDS } from '@repo/lib/shared/data/csp-issue'
 import { zeroAddress } from 'viem'
 import { hyperEvm } from 'viem/chains'
 
@@ -41,18 +39,11 @@ const networkConfig: NetworkConfig = {
     multicall2: zeroAddress,
     multicall3: hyperEvm.contracts.multicall3.address,
     balancer: {
-      vaultV2: zeroAddress,
-      relayerV6: zeroAddress,
       minter: zeroAddress,
     },
     veDelegationProxy: zeroAddress,
   },
-  pools: convertHexToLowerCase({
-    issues: {
-      [PoolIssue.CspPoolVulnWarning]: CSP_ISSUE_POOL_IDS[GqlChainValues.Hyperevm],
-      [PoolIssue.FxPoolVulnWarning]: [],
-    },
-  }),
+  pools: convertHexToLowerCase({}),
   layerZeroChainId: 367,
   supportsVeBalSync: false,
   lbps: {

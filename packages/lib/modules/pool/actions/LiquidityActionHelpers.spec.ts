@@ -27,7 +27,6 @@ import {
   gyroV3,
   osETHPhantom,
   sDAIWeighted,
-  v2SepoliaStableWithERC4626,
   v3StableNonBoosted,
 } from '../__mocks__/pool-examples/flat'
 import { auraBal } from '../__mocks__/pool-examples/nested'
@@ -47,7 +46,6 @@ import {
   toPoolState,
 } from './LiquidityActionHelpers'
 import { GqlChainValues, GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
-import { getNetworkConfig } from '@repo/lib/config/networks'
 
 describe('Calculates toInputAmounts from allPoolTokens', () => {
   it('for v2 weighted pool with no nested tokens', () => {
@@ -783,44 +781,6 @@ test('toPoolState keeps pool type when pool is V3 (it does not call mapPoolType)
 })
 
 describe('supportsProportionalAddLiquidityKind', () => {
-  it('should not allow proportional add for v2 stable pools', () => {
-    const pool = getApiPoolMock(v2SepoliaStableWithERC4626)
-    pool.type = GqlPoolTypeValues.Stable
-
-    expect(supportsProportionalAddLiquidityKind(pool)).toBe(false)
-    expect(supportsProportionalAddLiquidityReasons(pool)).not.toBeUndefined()
-  })
-
-  it('should not allow proportional add for v2 metastable pools', () => {
-    const pool = getApiPoolMock(v2SepoliaStableWithERC4626)
-    pool.type = GqlPoolTypeValues.MetaStable
-
-    expect(supportsProportionalAddLiquidityKind(pool)).toBe(false)
-    expect(supportsProportionalAddLiquidityReasons(pool)).not.toBeUndefined()
-  })
-
-  it('should not allow proportional add for v2 weighted 2 tokens', () => {
-    const pool = getApiPoolMock(balWeth8020)
-    pool.chain = GqlChainValues.Arbitrum
-    pool.type = GqlPoolTypeValues.Weighted
-
-    pool.factory =
-      getNetworkConfig(pool.chain).contracts.balancer?.WeightedPool2TokensFactory ?? null
-
-    expect(supportsProportionalAddLiquidityKind(pool)).toBe(false)
-    expect(supportsProportionalAddLiquidityReasons(pool)).not.toBeUndefined()
-  })
-
-  it('should not allow proportional add for weightedV1 pools (non v3)', () => {
-    const pool = getApiPoolMock(sDAIWeighted)
-    pool.version = 1
-    pool.type = GqlPoolTypeValues.Weighted
-    pool.protocolVersion = 2
-
-    expect(supportsProportionalAddLiquidityKind(pool)).toBe(false)
-    expect(supportsProportionalAddLiquidityReasons(pool)).not.toBeUndefined()
-  })
-
   it('should allow proportional add for weightedV1 pools (v3)', () => {
     const pool = getApiPoolMock(sDAIWeighted)
     pool.version = 1
@@ -848,15 +808,6 @@ describe('requiresProportionalInput', () => {
 
     expect(requiresProportionalInput(pool)).toBe(false)
     expect(requiresProportionalInputReason(pool)).toBeUndefined()
-  })
-
-  it('should require for gyro V2 pools', () => {
-    const pool = getApiPoolMock(gyroV3)
-    pool.type = GqlPoolTypeValues.GyroE
-    pool.protocolVersion = 2
-
-    expect(requiresProportionalInput(pool)).toBe(true)
-    expect(requiresProportionalInputReason(pool)).not.toBeUndefined()
   })
 
   it('should require when unbalanced liquidity is disabled on v3', () => {

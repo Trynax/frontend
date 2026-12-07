@@ -3,8 +3,6 @@ import { ApolloClient } from '@apollo/client'
 import type { Permit2 } from '@frontier-fi/sdk'
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { DefaultSwapHandler } from './DefaultSwap.handler'
-import { BaseDefaultSwapHandler } from './BaseDefaultSwap.handler'
-import type { SdkSimulateSwapResponse } from '../swap.types'
 import {
   TEST_ADDRESSES,
   createMockSdkSimulateSwapResponse,
@@ -28,7 +26,7 @@ vi.mock('@repo/lib/config/app.config', () => {
     },
     contracts: {
       balancer: {
-        vaultV2: '0xBA12222222228d8Ba445958a75a0704d566BF2C8',
+        router: '0xAE563E3f82195219505E2F33BenchRouter000000',
       },
     },
   }
@@ -101,12 +99,12 @@ vi.mock('@frontier-fi/sdk', () => ({
       buildCall: vi.fn().mockReturnValue({
         callData: '0xdefault_tx_data',
         value: BigInt(0),
-        to: '0xBA12222222228d8Ba445958a75a0704d566BF2C8',
+        to: TEST_ADDRESSES.router,
       }),
       buildCallWithPermit2: vi.fn().mockReturnValue({
         callData: '0xpermit2_tx_data',
         value: BigInt(0),
-        to: '0xBA12222222228d8Ba445958a75a0704d566BF2C8',
+        to: TEST_ADDRESSES.router,
       }),
     }
   }),
@@ -127,69 +125,43 @@ vi.mock('@repo/lib/modules/web3/transports', () => ({
   ),
 }))
 
-class TestableBaseDefaultSwapHandler extends BaseDefaultSwapHandler {
-  name = 'TestableBaseDefaultSwapHandler'
-
-  async simulate(): Promise<SdkSimulateSwapResponse> {
-    throw new Error('Not implemented')
-  }
-}
-
-describe('BaseDefaultSwapHandler', () => {
-  let handler: TestableBaseDefaultSwapHandler
+describe('DefaultSwapHandler', () => {
+  let handler: DefaultSwapHandler
 
   beforeEach(() => {
-    handler = new TestableBaseDefaultSwapHandler()
+    handler = new DefaultSwapHandler({
+      query: vi.fn().mockResolvedValue({
+        data: {
+          swaps: {
+            protocolVersion: 3,
+            routes: [{ hops: [] }],
+            paths: [],
+          },
+        },
+      }),
+      clearStore: vi.fn(),
+    } as unknown as ApolloClient)
   })
 
   describe('name', () => {
     it('sets the handler name', () => {
-      expect(handler.name).toBe('TestableBaseDefaultSwapHandler')
+      expect(handler.name).toBe('DefaultSwapHandler')
     })
   })
 
   describe('build', () => {
-    it('builds a standard v2 swap transaction', () => {
-      const inputs = createSdkBuildSwapInputs({
-        tokenInAddress: TEST_ADDRESSES.weth,
-        tokenOutAddress: TEST_ADDRESSES.dai,
-      })
-
-      const tx = handler.build(inputs)
-
-      expect(tx.account).toBe(inputs.account)
-      expect(tx.chainId).toBe(1)
-      expect(tx.to).toBe(TEST_ADDRESSES.vaultV2)
-      expect(tx.data).toBe('0xdefault_tx_data')
-    })
-
-    it('builds a v3 swap transaction when protocol version is 3', () => {
+    it('builds a V3 swap transaction without permit2', () => {
       const v3Inputs = createSdkBuildSwapInputs({ protocolVersion: 3 })
 
       const tx = handler.build(v3Inputs)
 
       expect(tx.account).toBe(v3Inputs.account)
       expect(tx.chainId).toBe(1)
-      expect(tx.to).toBe(TEST_ADDRESSES.vaultV2)
+      expect(tx.to).toBe(TEST_ADDRESSES.router)
+      expect(tx.data).toBe('0xdefault_tx_data')
     })
 
-    it('includes sender and recipient for v2 swaps', () => {
-      const { mockBuildCall, simulateResponse } = createMockSdkSimulateSwapResponse()
-
-      mockBuildCall.mockReturnValue({
-        callData: '0xmock',
-        value: BigInt(1e18),
-        to: TEST_ADDRESSES.vaultV2,
-      })
-
-      const inputs = createSdkBuildSwapInputs({ simulateResponse })
-      const tx = handler.build(inputs)
-
-      expect(mockBuildCall).toHaveBeenCalled()
-      expect(tx.value).toBe(BigInt(1e18))
-    })
-
-    it('calls buildCallWithPermit2 for v3 with permit2', () => {
+    it('calls buildCallWithPermit2 for V3 swaps with permit2', () => {
       const { mockBuildCallWithPermit2, simulateResponse } = createMockSdkSimulateSwapResponse({
         protocolVersion: 3,
       })
@@ -204,7 +176,7 @@ describe('BaseDefaultSwapHandler', () => {
               nonce: 0,
             },
           ],
-          spender: TEST_ADDRESSES.vaultV2,
+          spender: TEST_ADDRESSES.router,
           sigDeadline: BigInt(Number.MAX_SAFE_INTEGER),
         },
         signature: '0x',
@@ -217,7 +189,7 @@ describe('BaseDefaultSwapHandler', () => {
 
       const tx = handler.build(v3WithPermit2)
 
-      expect(tx.to).toBe(TEST_ADDRESSES.vaultV2)
+      expect(tx.to).toBe(TEST_ADDRESSES.router)
       expect(tx.data).toBe('0xpermit2_tx_data')
 
       expect(mockBuildCallWithPermit2).toHaveBeenCalledWith(
@@ -249,31 +221,6 @@ describe('BaseDefaultSwapHandler', () => {
       const safeDeadline = mockBuildCall.mock.calls[1]?.[0]?.deadline as bigint
       expect(safeDeadline - eoaDeadline).toBeGreaterThanOrEqual(85195n)
       expect(safeDeadline - eoaDeadline).toBeLessThanOrEqual(85205n)
-    })
-  })
-})
-
-describe('DefaultSwapHandler', () => {
-  let handler: DefaultSwapHandler
-
-  beforeEach(() => {
-    handler = new DefaultSwapHandler({
-      query: vi.fn().mockResolvedValue({
-        data: {
-          swaps: {
-            protocolVersion: 2,
-            routes: [{ hops: [] }],
-            paths: [],
-          },
-        },
-      }),
-      clearStore: vi.fn(),
-    } as unknown as ApolloClient)
-  })
-
-  describe('name', () => {
-    it('sets the handler name', () => {
-      expect(handler.name).toBe('DefaultSwapHandler')
     })
   })
 })

@@ -2,7 +2,6 @@
 
 import { shouldBlockAddLiquidity } from '@repo/lib/modules/pool/pool.helpers'
 import { usePool } from '@repo/lib/modules/pool/PoolProvider'
-import { RelayerSignatureProvider } from '@repo/lib/modules/relayer/RelayerSignatureProvider'
 import { TokenInputsValidationProvider } from '@repo/lib/modules/tokens/TokenInputsValidationProvider'
 import { PriceImpactProvider } from '@repo/lib/modules/price-impact/PriceImpactProvider'
 import { TransactionStateProvider } from '@repo/lib/modules/transactions/transaction-steps/TransactionStateProvider'
@@ -34,15 +33,13 @@ export function AddLiquidityLayout({ txHash, children }: Props) {
   return (
     <DefaultPageContainer>
       <TransactionStateProvider>
-        <RelayerSignatureProvider>
-          <Permit2SignatureProvider>
-            <TokenInputsValidationProvider>
-              <PriceImpactProvider>
-                <AddLiquidityProvider urlTxHash={urlTxHash}>{children}</AddLiquidityProvider>
-              </PriceImpactProvider>
-            </TokenInputsValidationProvider>
-          </Permit2SignatureProvider>
-        </RelayerSignatureProvider>
+        <Permit2SignatureProvider>
+          <TokenInputsValidationProvider>
+            <PriceImpactProvider>
+              <AddLiquidityProvider urlTxHash={urlTxHash}>{children}</AddLiquidityProvider>
+            </PriceImpactProvider>
+          </TokenInputsValidationProvider>
+        </Permit2SignatureProvider>
       </TransactionStateProvider>
     </DefaultPageContainer>
   )

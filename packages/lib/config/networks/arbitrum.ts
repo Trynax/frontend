@@ -1,8 +1,6 @@
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { NetworkConfig } from '../config.types'
 import { convertHexToLowerCase } from '@repo/lib/shared/utils/objects'
-import { PoolIssue } from '@repo/lib/modules/pool/alerts/pool-issues/PoolIssue.type'
-import { CSP_ISSUE_POOL_IDS } from '@repo/lib/shared/data/csp-issue'
 
 const networkConfig: NetworkConfig = {
   chainId: 42161,
@@ -49,10 +47,7 @@ const networkConfig: NetworkConfig = {
   contracts: {
     multicall2: '0x80c7dd17b01855a6d2347444a0fcc36136a314de',
     balancer: {
-      vaultV2: '0xBA12222222228d8Ba445958a75a0704d566BF2C8',
-      relayerV6: '0x9B892E515D2Ab8869F17488d64B3b918731cc70d',
       minter: '0xc3ccacE87f6d3A81724075ADcb5ddd85a8A1bB68',
-      WeightedPool2TokensFactory: '0xCF0a32Bbef8F064969F21f7e02328FB577382018',
       bCoWFactory: '0xE0e2Ba143EE5268DA87D529949a2521115987302',
     },
     veDelegationProxy: '0x81cFAE226343B24BA12EC6521Db2C79E7aeeb310',
@@ -61,17 +56,7 @@ const networkConfig: NetworkConfig = {
       claims: '0x3Ef3D8bA38EBe18DB133cEc108f4D14CE00Dd9Ae',
     },
   },
-  pools: convertHexToLowerCase({
-    issues: {
-      [PoolIssue.PoolOwnerVulnWarningGovernance]: [
-        '0x5a5884fc31948d59df2aeccca143de900d49e1a300000000000000000000006f',
-      ],
-      [PoolIssue.PoolOwnerVulnWarningEcosystem]: [
-        '0x0510ccf9eb3ab03c1508d3b9769e8ee2cfd6fdcf00000000000000000000005d',
-      ],
-      [PoolIssue.CspPoolVulnWarning]: CSP_ISSUE_POOL_IDS[GqlChainValues.Arbitrum],
-    },
-  }),
+  pools: convertHexToLowerCase({}),
   layerZeroChainId: 110,
   supportsVeBalSync: true,
   lbps: {

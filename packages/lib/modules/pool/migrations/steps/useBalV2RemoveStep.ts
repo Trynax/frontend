@@ -11,11 +11,14 @@ import {
 } from '@repo/lib/modules/transactions/transaction-steps/lib'
 import { isTransactionSuccess } from '@repo/lib/modules/transactions/transaction-steps/transaction.helper'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
-import { balancerV2VaultAbi } from '@repo/lib/modules/web3/contracts/abi/generated'
 import { TransactionConfig } from '@repo/lib/modules/web3/contracts/contract.types'
 import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Address, encodeFunctionData, Hex } from 'viem'
-import { BALANCER_V2_CONTRACTS, isBalV2SupportedChain } from '../balv2.constants'
+import {
+  BALANCER_V2_CONTRACTS,
+  balancerV2VaultAbi,
+  isBalV2SupportedChain,
+} from '../balv2.constants'
 import { SourceBalV2PoolInfo } from '../getPoolMigrations'
 import { BalV3ReceivedToken, parseBalV3RemoveReceipt } from './useBalV3RemoveStep'
 import { BalV3OutputToken } from './useSimulateBalV3ExitQuery'

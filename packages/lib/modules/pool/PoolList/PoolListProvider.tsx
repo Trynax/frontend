@@ -81,7 +81,6 @@ export function usePoolListLogic({
       queryVariables.orderBy,
       queryVariables.orderDirection,
       queryVariables.textSearch || '',
-      queryVariables.where.protocolVersionIn?.join(',') || '',
       queryVariables.where.poolTypeIn?.join(',') || '',
       (queryVariables.where as { poolTypeNotIn?: string[] }).poolTypeNotIn?.join(',') || '',
       queryVariables.where.tagIn?.join(',') || '',

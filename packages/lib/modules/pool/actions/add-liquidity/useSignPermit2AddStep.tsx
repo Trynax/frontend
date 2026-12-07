@@ -6,7 +6,6 @@ import { useSignPermit2Step } from '@repo/lib/modules/transactions/transaction-s
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { SdkQueryAddLiquidityOutput } from './add-liquidity.types'
 import { AddLiquiditySimulationQueryResult } from './queries/useAddLiquiditySimulationQuery'
-import { requiresPermit2Approval } from '../../pool.helpers'
 import { usePool } from '../../PoolProvider'
 import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
@@ -24,7 +23,7 @@ export function useSignPermit2AddStep({ wethIsEth, humanAmountsIn, simulationQue
   const { pool, chainId } = usePool()
   const { slippage } = useUserSettings()
 
-  const isPermit2 = requiresPermit2Approval(pool)
+  const isPermit2 = true
   const queryOutput = simulationQuery.data as SdkQueryAddLiquidityOutput
 
   const signPermit2Fn: SignPermit2Fn = (

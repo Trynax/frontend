@@ -4,7 +4,6 @@ import { vaultExtensionAbi_V3 } from '@frontier-fi/sdk'
 import { getGqlChain } from '@repo/lib/config/app.config'
 import { SupportedChainId } from '@repo/lib/config/config.types'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
-import { balancerV2VaultAbi } from '@repo/lib/modules/web3/contracts/abi/generated'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { useMemo } from 'react'
@@ -14,6 +13,7 @@ import {
   aaveStakeTokenAbi,
   BALANCER_V2_CONTRACTS,
   balancerV2PoolReadAbi,
+  balancerV2VaultAbi,
   isBalV2SupportedChain,
 } from './balv2.constants'
 import { BALANCER_V3_CONTRACTS, isBalV3SupportedChain } from './balv3.constants'

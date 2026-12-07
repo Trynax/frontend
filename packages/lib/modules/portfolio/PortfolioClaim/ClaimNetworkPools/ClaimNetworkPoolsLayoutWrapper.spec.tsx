@@ -26,10 +26,6 @@ vi.mock('@repo/lib/modules/portfolio/PortfolioProvider', () => ({
   }),
 }))
 
-vi.mock('@repo/lib/modules/relayer/RelayerSignatureProvider', () => ({
-  RelayerSignatureProvider: ({ children }: { children: React.ReactNode }) => children,
-}))
-
 vi.mock(
   '@repo/lib/modules/portfolio/PortfolioClaim/ClaimNetworkPools/ClaimNetworkPoolsLayout',
   () => ({

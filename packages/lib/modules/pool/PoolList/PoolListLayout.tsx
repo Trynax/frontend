@@ -30,8 +30,6 @@ export function PoolListLayout() {
       poolHookTagLabel,
       joinablePools,
       toggleJoinablePools,
-      protocolVersion,
-      setProtocolVersion,
     },
   } = usePoolList()
 
@@ -90,9 +88,7 @@ export function PoolListLayout() {
             poolTags={poolTags}
             poolTypeLabel={poolTypeLabel}
             poolTypes={poolTypes}
-            protocolVersion={protocolVersion}
             setMinTvl={setMinTvl}
-            setProtocolVersion={setProtocolVersion}
             toggleJoinablePools={toggleJoinablePools}
             toggleNetwork={toggleNetwork}
             togglePoolHookTag={togglePoolHookTag}

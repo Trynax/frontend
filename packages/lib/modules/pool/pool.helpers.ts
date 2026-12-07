@@ -20,7 +20,6 @@ import { Address, getAddress, parseUnits, zeroAddress } from 'viem'
 import { BPT_DECIMALS } from './pool.constants'
 import { isChainDeprecated } from '../chains/chain.utils'
 import { ClaimablePool } from './actions/claim/ClaimProvider'
-import { PoolIssue } from './alerts/pool-issues/PoolIssue.type'
 import {
   getUserTotalBalanceInt,
   getUserWalletBalance,
@@ -28,7 +27,6 @@ import {
 } from './user-balance.helpers'
 import { differenceInCalendarDays, secondsToMilliseconds } from 'date-fns'
 import { dateToUnixTimestamp } from '@repo/lib/shared/utils/time'
-import { balancerV2VaultAbi } from '../web3/contracts/abi/generated'
 import { supportsNestedActions } from './actions/LiquidityActionHelpers'
 import { vaultAbi_V3 } from '@frontier-fi/sdk'
 import { Pool, PoolCore, PoolFilterType } from './pool.types'
@@ -61,10 +59,6 @@ export function isMetaStable(_poolType: GqlPoolType | string): boolean {
 /** Frontier API has no COMPOSABLE_STABLE — always false. */
 export function isComposableStable(_poolType: GqlPoolType | string): boolean {
   return false
-}
-
-export function isComposableStableV1(pool: Pool): boolean {
-  return isComposableStable(pool.type) && pool.version === 1
 }
 
 /** Frontier API has no FX — always false. */
@@ -130,10 +124,6 @@ export function isDynamicLBP(_pool: Pool): boolean {
 
 export function isWeighted(poolType: GqlPoolType): boolean {
   return poolType === GqlPoolTypeValues.Weighted
-}
-
-export function isWeightedV1(pool: Pool): boolean {
-  return pool.version === 1 && isWeighted(pool.type)
 }
 
 /** Frontier API has no INVESTMENT / managed pools — always false. */
@@ -363,10 +353,6 @@ export function getPoolAddBlockedReason(pool: Pool, metadata?: PoolMetadata): st
   if (pool.dynamicData.isPaused) reasons.push('Paused pool')
   if (pool.dynamicData.isInRecoveryMode) reasons.push('Pool in recovery')
 
-  if (isAffectedByV2Exploit(pool)) {
-    reasons.push('This pool type is affected by an exploit. Adding liquidity is not allowed')
-  }
-
   if (isNotSupported(pool)) {
     reasons.push(
       `This pool type is not currently supported in the ${PROJECT_CONFIG.projectName} UI`
@@ -425,20 +411,6 @@ export function getPoolAddBlockedReason(pool: Pool, metadata?: PoolMetadata): st
   return reasons
 }
 
-export function isAffectedByV2Exploit(pool: Pool) {
-  if (isV2Pool(pool) && (isComposableStable(pool.type) || isMetaStable(pool.type))) {
-    if (
-      pool.poolTokens.some(
-        token => token.priceRateProvider && token.priceRateProvider !== zeroAddress
-      )
-    ) {
-      return true
-    }
-  }
-
-  return false
-}
-
 export function shouldBlockRemoveLiquidity(pool: Pool) {
   const reasons = getPoolRemoveBlockedReason(pool)
   return reasons.length > 0
@@ -459,38 +431,16 @@ export function getPoolRemoveBlockedReason(pool: Pool): string[] {
   return reasons
 }
 
-export function isAffectedByCspIssue(pool: Pool) {
-  return isAffectedBy(pool, PoolIssue.CspPoolVulnWarning)
-}
-
-function isAffectedBy(pool: Pool, poolIssue: PoolIssue) {
-  const issues = getNetworkConfig(getChainId(pool.chain)).pools.issues
-  const affectedPoolIds = issues[poolIssue] ?? []
-  return affectedPoolIds.includes(pool.id.toLowerCase())
-}
-
 export function getVaultConfig(pool: Pool) {
   const networkConfig = getNetworkConfig(pool.chain)
 
-  const vaultAddress =
-    pool.protocolVersion === 3
-      ? networkConfig.contracts.balancer.vaultV3!
-      : networkConfig.contracts.balancer.vaultV2
-
-  const balancerVaultAbi = pool.protocolVersion === 3 ? vaultAbi_V3 : balancerV2VaultAbi
-
-  return { vaultAddress, balancerVaultAbi }
+  return {
+    vaultAddress: networkConfig.contracts.balancer.vaultV3!,
+    balancerVaultAbi: vaultAbi_V3,
+  }
 }
 
 type PoolWithProtocolVersion = Pick<PoolCore, 'protocolVersion'>
-
-export function isV1Pool(pool: PoolWithProtocolVersion): boolean {
-  return pool.protocolVersion === 1
-}
-
-export function isV2Pool(pool: PoolWithProtocolVersion): boolean {
-  return pool.protocolVersion === 2
-}
 
 export function isV3Pool(pool: PoolWithProtocolVersion): boolean {
   return pool.protocolVersion === 3
@@ -506,10 +456,6 @@ export function supportsWethIsEth(pool: Pool): boolean {
     and Cow AMM pools is the only scenario that doesn't support wethIsEth
   */
   return !isCowAmmPool(pool.type) && !pool.hasErc4626 && !pool.hasNestedErc4626
-}
-
-export function requiresPermit2Approval(pool: Pool): boolean {
-  return isV3Pool(pool)
 }
 
 export function isUnbalancedLiquidityDisabled(pool: Pool): boolean {

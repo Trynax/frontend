@@ -1,12 +1,8 @@
 import { getChainId } from '@repo/lib/config/app.config'
 import { useMemo } from 'react'
 import { Address } from 'viem'
-import { useApproveRelayerStep } from '../relayer/useApproveRelayerStep'
-import { useRelayerMode, RelayerMode } from '../relayer/useRelayerMode'
 import { RawAmount } from '../tokens/approvals/approval-rules'
 import { useTokenApprovalSteps } from '../tokens/approvals/useTokenApprovalSteps'
-import { useSignRelayerStep } from '../transactions/transaction-steps/useSignRelayerStep'
-import { orderRouteVersion } from './swap.helpers'
 import { OSwapAction, SdkSimulateSwapResponse, SwapAction } from './swap.types'
 import { useSignPermit2SwapStep } from './usePermit2SwapStep'
 import { SwapStepParams, useSwapStep } from './useSwapStep'
@@ -21,14 +17,12 @@ import { TransactionStep } from '@repo/lib/modules/transactions/transaction-step
 import { parseAmount } from '@repo/lib/shared/utils/numbers'
 
 type Params = SwapStepParams & {
-  vaultAddress: Address
   isLbpSwap?: boolean
   isLbpProjectTokenBuy?: boolean
 }
 
 export function useSwapSteps({
   swapState,
-  vaultAddress,
   handler,
   wethIsEth,
   simulationQuery,
@@ -41,19 +35,7 @@ export function useSwapSteps({
   const chainId = getChainId(chain)
 
   const hasSimulationQuery = !!simulationQuery
-  const isPermit2 = orderRouteVersion(simulationQuery) === 3
-
-  const relayerMode = useRelayerMode()
-
-  const { step: approveRelayerStep, isLoading: isLoadingRelayerApproval } = useApproveRelayerStep(
-    chainId,
-    { relayerMode }
-  )
-
-  const signRelayerStep = useSignRelayerStep(swapState.selectedChain)
-
-  const swapRequiresRelayer =
-    relayerMode !== 'no-relayer-needed' && handler.name === 'AuraBalSwapHandler'
+  const isPermit2 = true
 
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
   const shouldBatchTransactions = useShouldBatchTransactions()
@@ -83,7 +65,7 @@ export function useSwapSteps({
 
   const { isLoading: isLoadingTokenApprovalSteps, steps: tokenApprovalSteps } =
     useTokenApprovalSteps({
-      spenderAddress: isPermit2 ? permit2Address(chain) : vaultAddress,
+      spenderAddress: permit2Address(chain),
       chain,
       approvalAmounts: tokenInAmounts,
       actionType: approvalActionType(isLbpSwap, swapAction),
@@ -132,10 +114,6 @@ export function useSwapSteps({
   const steps = useMemo(
     () =>
       getApprovalAndSwapSteps({
-        swapRequiresRelayer,
-        relayerMode,
-        approveRelayerStep,
-        signRelayerStep,
         tokenApprovalSteps,
         isPermit2,
         signPermit2Step,
@@ -146,10 +124,6 @@ export function useSwapSteps({
         swapStep,
       }),
     [
-      swapRequiresRelayer,
-      relayerMode,
-      approveRelayerStep,
-      signRelayerStep,
       tokenApprovalSteps,
       isPermit2,
       signPermit2Step,
@@ -164,7 +138,6 @@ export function useSwapSteps({
   return {
     isLoadingSteps:
       isLoadingTokenApprovalSteps ||
-      isLoadingRelayerApproval ||
       isSignPermit2Loading ||
       isLoadingPermit2ApprovalSteps ||
       isLoadingContractWallet,
@@ -180,10 +153,6 @@ function approvalActionType(isLBP: boolean, swapAction: SwapAction) {
 }
 
 export function getApprovalAndSwapSteps({
-  swapRequiresRelayer,
-  relayerMode,
-  approveRelayerStep,
-  signRelayerStep,
   tokenApprovalSteps,
   isPermit2,
   signPermit2Step,
@@ -193,10 +162,6 @@ export function getApprovalAndSwapSteps({
   shouldBatchTransactions,
   swapStep,
 }: {
-  swapRequiresRelayer: boolean
-  relayerMode: RelayerMode
-  approveRelayerStep: TransactionStep
-  signRelayerStep: TransactionStep
   tokenApprovalSteps: TransactionStep[]
   isPermit2: boolean
   signPermit2Step?: TransactionStep
@@ -207,11 +172,6 @@ export function getApprovalAndSwapSteps({
   swapStep: TransactionStep
 }): TransactionStep[] {
   const stepList: TransactionStep[] = []
-
-  if (swapRequiresRelayer) {
-    if (relayerMode === 'approveRelayer') stepList.push(approveRelayerStep)
-    else stepList.push(signRelayerStep)
-  }
 
   /*
   The approval branch depends only on the route (permit2 vs vault) and the token in,

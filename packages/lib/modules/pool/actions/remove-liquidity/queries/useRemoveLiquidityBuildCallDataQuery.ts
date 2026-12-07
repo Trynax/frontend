@@ -1,6 +1,5 @@
 'use client'
 
-import { useRelayerSignature } from '@repo/lib/modules/relayer/RelayerSignatureProvider'
 import { usePermitSignature } from '@repo/lib/modules/tokens/approvals/permit2/PermitSignatureProvider'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
@@ -41,7 +40,6 @@ export function useRemoveLiquidityBuildCallDataQuery({
   const { userAddress, isConnected } = useUserAccount()
   const { slippage } = useUserSettings()
   const { pool } = usePool()
-  const { relayerApprovalSignature } = useRelayerSignature()
   const { permitSignature } = usePermitSignature()
   const debouncedHumanBptIn = useDebounce(humanBptIn, defaultDebounceMs)[0]
 
@@ -64,7 +62,6 @@ export function useRemoveLiquidityBuildCallDataQuery({
       account: userAddress,
       slippagePercent: slippage,
       queryOutput,
-      relayerApprovalSignature,
       wethIsEth,
       permit: permitSignature,
     })

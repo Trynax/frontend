@@ -26,12 +26,6 @@ vi.mock('../user/settings/UserSettingsProvider', () => ({
   }),
 }))
 
-vi.mock('../relayer/RelayerSignatureProvider', () => ({
-  useRelayerSignature: () => ({
-    relayerApprovalSignature: undefined,
-  }),
-}))
-
 vi.mock('../web3/safe.hooks', () => ({
   useIsSafeAccount: () => false,
 }))

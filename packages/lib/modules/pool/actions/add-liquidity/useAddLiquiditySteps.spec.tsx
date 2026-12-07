@@ -22,37 +22,6 @@ const permit2ApprovalSteps = [
 ]
 
 describe('getApprovalAndAddSteps', () => {
-  describe('for v1 and v2 pools', () => {
-    it('standard permit add', () => {
-      const steps = getApprovalAndAddSteps({
-        isPermit2: false,
-        shouldUseSignatures: true,
-        shouldBatchTransactions: false,
-        permit2ApprovalSteps,
-        tokenApprovalSteps,
-        signPermit2Step,
-        addLiquidityStep,
-      })
-
-      expect(steps).toEqual([...tokenApprovalSteps, addLiquidityStep])
-    })
-
-    it('standard permit add with Safe tx batch', () => {
-      const steps = getApprovalAndAddSteps({
-        isPermit2: false,
-        shouldUseSignatures: false,
-        shouldBatchTransactions: true,
-        permit2ApprovalSteps,
-        tokenApprovalSteps,
-        signPermit2Step,
-        addLiquidityStep,
-      })
-
-      expect(steps).toEqual([addLiquidityStep])
-      expect(addLiquidityStep.nestedSteps).toEqual([...tokenApprovalSteps])
-    })
-  })
-
   describe('v3 pools', () => {
     it('permit2 add with enabled signatures', () => {
       const steps = getApprovalAndAddSteps({

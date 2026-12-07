@@ -25,7 +25,7 @@ const defaultConfig = {
   },
   contracts: {
     balancer: {
-      vaultV2: TEST_ADDRESSES.vaultV2,
+      vaultV3: TEST_ADDRESSES.vaultV3,
     },
   },
 }

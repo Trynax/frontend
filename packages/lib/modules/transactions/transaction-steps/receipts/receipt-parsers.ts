@@ -61,10 +61,9 @@ export function parseRemoveLiquidityReceipt({
   userAddress,
   chain,
   getToken,
-  protocolVersion,
 }: ParseProps) {
   const nativeAssetReceived =
-    (getIncomingWithdrawals(receiptLogs, chain, protocolVersion, userAddress) as bigint) || 0n
+    (getIncomingWithdrawals(receiptLogs, chain, userAddress) as bigint) || 0n
 
   const receivedErc20Tokens: HumanTokenAmount[] = getIncomingLogs(receiptLogs, userAddress).map(
     log => {
@@ -95,7 +94,6 @@ export function parseSwapReceipt({
   chain,
   getToken,
   txValue,
-  protocolVersion,
 }: ParseProps) {
   /**
    * GET SENT AMOUNT
@@ -118,7 +116,7 @@ export function parseSwapReceipt({
    * GET RECEIVED AMOUNT
    */
   const nativeAssetReceived =
-    (getIncomingWithdrawals(receiptLogs, chain, protocolVersion, userAddress) as bigint) || 0n
+    (getIncomingWithdrawals(receiptLogs, chain, userAddress) as bigint) || 0n
 
   const incomingData = getIncomingLogs(receiptLogs, userAddress)[0]
   const receivedTokenValue = incomingData?.args?.value || 0n
@@ -258,22 +256,14 @@ function getIncomingLogs(logs: Log[], userAddress?: Address) {
   })
 }
 
-function getIncomingWithdrawals(
-  logs: Log[],
-  chain: GqlChain,
-  protocolVersion: ProtocolVersion,
-  userAddress?: Address
-) {
+function getIncomingWithdrawals(logs: Log[], chain: GqlChain, userAddress?: Address) {
   if (!userAddress) return undefined
   const networkConfig = getNetworkConfig(chain)
 
-  const from =
-    protocolVersion === 3
-      ? [
-          networkConfig.contracts.balancer.batchRouter,
-          networkConfig.contracts.balancer.router,
-        ].filter(address => address !== undefined)
-      : networkConfig.contracts.balancer.vaultV2
+  const from = [
+    networkConfig.contracts.balancer.batchRouter,
+    networkConfig.contracts.balancer.router,
+  ].filter(address => address !== undefined)
 
   // Catches when the wNativeAsset is withdrawn from the vault, assumption is
   // that his means the user is getting the same value in the native asset.

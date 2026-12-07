@@ -43,7 +43,14 @@ describe('Generates expected query keys', () => {
   })
 
   test('For a gyro pool (with proportional adds)', () => {
-    const result = testGenerateLiquidityKeys(gyroPoolMock)
+    const result = testGenerateLiquidityKeys({
+      ...gyroPoolMock,
+      protocolVersion: 3,
+      liquidityManagement: {
+        __typename: 'LiquidityManagement',
+        disableUnbalancedLiquidity: true,
+      },
+    })
 
     // Only stringifies the first humanAmount in the humanAmountsIn array
     expect(result).toMatchInlineSnapshot(`

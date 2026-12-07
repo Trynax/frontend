@@ -1,12 +1,8 @@
-import { useShouldSignRelayerApproval } from '@repo/lib/modules/relayer/signRelayerApproval.hooks'
-import { useApproveRelayerStep } from '@repo/lib/modules/relayer/useApproveRelayerStep'
-import { useRelayerMode } from '@repo/lib/modules/relayer/useRelayerMode'
 import { useTokenApprovalSteps } from '@repo/lib/modules/tokens/approvals/useTokenApprovalSteps'
 import { getSpenderForAddLiquidity } from '@repo/lib/modules/tokens/token.helpers'
-import { useSignRelayerStep } from '@repo/lib/modules/transactions/transaction-steps/useSignRelayerStep'
 import { useMemo } from 'react'
 import { usePool } from '../../PoolProvider'
-import { isBoosted, requiresPermit2Approval } from '../../pool.helpers'
+import { isBoosted } from '../../pool.helpers'
 import { LiquidityActionHelpers } from '../LiquidityActionHelpers'
 import { AddLiquidityStepParams, useAddLiquidityStep } from './useAddLiquidityStep'
 import { useSignPermit2AddStep } from './useSignPermit2AddStep'
@@ -33,8 +29,6 @@ export function useAddLiquiditySteps({
 }: AddLiquidityStepsParams) {
   const { pool, chainId, chain } = usePool()
   const shouldBatchTransactions = useShouldBatchTransactions()
-  const relayerMode = useRelayerMode(pool)
-  const shouldSignRelayerApproval = useShouldSignRelayerApproval(chainId, relayerMode)
   const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
 
   const {
@@ -49,19 +43,12 @@ export function useAddLiquiditySteps({
       ? false
       : userShouldUseSignatures
 
-  const { step: approveRelayerStep, isLoading: isLoadingRelayerApproval } = useApproveRelayerStep(
-    chainId,
-    { relayerMode }
-  )
-
-  const signRelayerStep = useSignRelayerStep(chain)
-
   const inputAmounts = useMemo(
     () => helpers.toInputAmounts(humanAmountsIn),
     [humanAmountsIn, helpers]
   )
 
-  const isPermit2 = requiresPermit2Approval(pool)
+  const isPermit2 = true
 
   const { isLoading: isLoadingTokenApprovalSteps, steps: tokenApprovalSteps } =
     useTokenApprovalSteps({
@@ -110,36 +97,31 @@ export function useAddLiquiditySteps({
     refetchQuote,
   })
 
-  const approveAndAddSteps = getApprovalAndAddSteps({
-    isPermit2,
-    shouldUseSignatures,
-    shouldBatchTransactions,
-    permit2ApprovalSteps,
-    tokenApprovalSteps,
-    signPermit2Step,
-    addLiquidityStep,
-  })
-
-  const steps = useMemo<TransactionStep[]>(() => {
-    if (relayerMode === 'approveRelayer') {
-      return [approveRelayerStep, ...approveAndAddSteps]
-    } else if (shouldSignRelayerApproval) {
-      return [signRelayerStep, ...approveAndAddSteps]
-    }
-
-    return [...approveAndAddSteps]
-  }, [
-    relayerMode,
-    shouldSignRelayerApproval,
-    approveRelayerStep,
-    signRelayerStep,
-    approveAndAddSteps,
-  ])
+  const steps = useMemo<TransactionStep[]>(
+    () =>
+      getApprovalAndAddSteps({
+        isPermit2,
+        shouldUseSignatures,
+        shouldBatchTransactions,
+        permit2ApprovalSteps,
+        tokenApprovalSteps,
+        signPermit2Step,
+        addLiquidityStep,
+      }),
+    [
+      isPermit2,
+      shouldUseSignatures,
+      shouldBatchTransactions,
+      permit2ApprovalSteps,
+      tokenApprovalSteps,
+      signPermit2Step,
+      addLiquidityStep,
+    ]
+  )
 
   return {
     isLoadingSteps:
       isLoadingTokenApprovalSteps ||
-      isLoadingRelayerApproval ||
       isLoadingPermit2ApprovalSteps ||
       isSignPermit2Loading ||
       isLoadingContractWallet,

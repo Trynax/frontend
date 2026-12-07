@@ -1,8 +1,6 @@
 import { AddressProvider, ChainId, PERMIT2 } from '@frontier-fi/sdk'
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { convertHexToLowerCase } from '@repo/lib/shared/utils/objects'
-import { CSP_ISSUE_POOL_IDS } from '@repo/lib/shared/data/csp-issue'
-import { PoolIssue } from '@repo/lib/modules/pool/alerts/pool-issues/PoolIssue.type'
 import { zeroAddress } from 'viem'
 import { monad } from 'viem/chains'
 import type { NetworkConfig } from '../config.types'
@@ -50,9 +48,7 @@ const networkConfig: NetworkConfig = {
     multicall2: zeroAddress,
     multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
     balancer: {
-      vaultV2: zeroAddress,
       vaultV3: AddressProvider.Vault(chainId),
-      relayerV6: zeroAddress,
       minter: zeroAddress,
       vaultAdminV3: AddressProvider.VaultAdmin(chainId),
       router: AddressProvider.Router(chainId),
@@ -66,7 +62,6 @@ const networkConfig: NetworkConfig = {
     },
   },
   pools: convertHexToLowerCase({
-    issues: { [PoolIssue.CspPoolVulnWarning]: CSP_ISSUE_POOL_IDS[GqlChainValues.Monad] },
     supportsNestedActions: false,
   }),
   lbps: {

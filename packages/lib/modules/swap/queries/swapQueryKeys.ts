@@ -21,7 +21,6 @@ type BuildKeyParams = Pick<
   | 'simulateResponse'
   | 'isSafeAccount'
   | 'wethIsEth'
-  | 'relayerApprovalSignature'
   | 'permit2'
 >
 
@@ -32,10 +31,9 @@ function buildInputKey({
   simulateResponse,
   isSafeAccount,
   wethIsEth,
-  relayerApprovalSignature,
   permit2,
 }: BuildKeyParams) {
-  return `${account}:${selectedChain}:${slippagePercent}:${JSON.stringify(simulateResponse)}${isSafeAccount ? ':safe' : ''}${wethIsEth ? ':eth' : ''}:${relayerApprovalSignature ?? ''}:${permit2?.signature ?? ''}`
+  return `${account}:${selectedChain}:${slippagePercent}:${JSON.stringify(simulateResponse)}${isSafeAccount ? ':safe' : ''}${wethIsEth ? ':eth' : ''}:${permit2?.signature ?? ''}`
 }
 
 export const swapQueryKeys = {

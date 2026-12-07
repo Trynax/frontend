@@ -2,7 +2,6 @@ import { Address } from 'viem'
 import type { GqlChain } from '../shared/services/api/generated/graphql'
 import type { AppChain } from '../shared/services/api/graphql-enums'
 import { chains } from '@repo/lib/modules/web3/ChainConfig'
-import { PoolIssue } from '../modules/pool/alerts/pool-issues/PoolIssue.type'
 import { SupportedWrapHandler } from '../modules/swap/swap.types'
 import { PartnerVariant, PoolDisplayType, PoolFilterType } from '../modules/pool/pool.types'
 import { AppLink } from '../shared/components/navs/useNav'
@@ -42,7 +41,6 @@ export interface ContractsConfig {
   multicall2: Address
   multicall3?: Address
   balancer: {
-    vaultV2: Address
     // TODO: make it required when v3 is deployed in all networks
     vaultV3?: Address
     vaultAdminV3?: Address
@@ -53,9 +51,7 @@ export interface ContractsConfig {
     router?: Address
     batchRouter?: Address
     compositeLiquidityRouterBoosted?: Address
-    relayerV6: Address
     minter: Address
-    WeightedPool2TokensFactory?: Address
     bCoWFactory?: Address
   }
   merkl?: {
@@ -71,7 +67,6 @@ export interface ContractsConfig {
 }
 
 export interface PoolsConfig {
-  issues: Partial<Record<PoolIssue, string[]>>
   supportsNestedActions?: boolean
   disallowNestedActions?: string[] // pool ids
 }
@@ -131,7 +126,6 @@ type OptionsConfig = {
   poolDisplayType: PoolDisplayType
   hidePoolTags: string[]
   hidePoolTypes: PoolFilterType[]
-  hideProtocolVersion: string[]
   /** When true, omit the Hooks filter section from the pools Filters popover. */
   hideHooksFilters?: boolean
   /** When false, treat hooks that omit reviewData in the API schema as N/A instead of unreviewed. */

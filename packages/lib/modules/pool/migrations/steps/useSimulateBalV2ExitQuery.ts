@@ -2,7 +2,6 @@
 
 import { HumanAmount } from '@frontier-fi/sdk'
 import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
-import { balancerV2VaultAbi } from '@repo/lib/modules/web3/contracts/abi/generated'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { onlyExplicitRefetch } from '@repo/lib/shared/utils/queries'
 import { useQuery } from '@tanstack/react-query'
@@ -14,6 +13,7 @@ import {
   BALANCER_V2_EXIT_KIND,
   balancerV2PoolReadAbi,
   balancerV2QueriesAbi,
+  balancerV2VaultAbi,
   isBalV2SupportedChain,
 } from '../balv2.constants'
 import { SourceBalV2PoolInfo } from '../getPoolMigrations'

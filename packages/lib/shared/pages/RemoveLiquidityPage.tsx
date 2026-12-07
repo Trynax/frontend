@@ -3,7 +3,6 @@
 import { PoolActionsLayout } from '@repo/lib/modules/pool/actions/PoolActionsLayout'
 import { RemoveLiquidityForm } from '@repo/lib/modules/pool/actions/remove-liquidity/form/RemoveLiquidityForm'
 import { RemoveLiquidityProvider } from '@repo/lib/modules/pool/actions/remove-liquidity/RemoveLiquidityProvider'
-import { RelayerSignatureProvider } from '@repo/lib/modules/relayer/RelayerSignatureProvider'
 import { TransactionStateProvider } from '@repo/lib/modules/transactions/transaction-steps/TransactionStateProvider'
 import { PriceImpactProvider } from '@repo/lib/modules/price-impact/PriceImpactProvider'
 import { isHash } from 'viem'
@@ -22,17 +21,15 @@ export function RemoveLiquidityPage({ txHash, redirectPath }: Props) {
   return (
     <DefaultPageContainer>
       <TransactionStateProvider>
-        <RelayerSignatureProvider>
-          <PermitSignatureProvider>
-            <PriceImpactProvider>
-              <RemoveLiquidityProvider urlTxHash={urlTxHash}>
-                <PoolActionsLayout redirectPath={redirectPath}>
-                  <RemoveLiquidityForm />
-                </PoolActionsLayout>
-              </RemoveLiquidityProvider>
-            </PriceImpactProvider>
-          </PermitSignatureProvider>
-        </RelayerSignatureProvider>
+        <PermitSignatureProvider>
+          <PriceImpactProvider>
+            <RemoveLiquidityProvider urlTxHash={urlTxHash}>
+              <PoolActionsLayout redirectPath={redirectPath}>
+                <RemoveLiquidityForm />
+              </PoolActionsLayout>
+            </RemoveLiquidityProvider>
+          </PriceImpactProvider>
+        </PermitSignatureProvider>
       </TransactionStateProvider>
     </DefaultPageContainer>
   )

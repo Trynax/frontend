@@ -31,7 +31,7 @@ vi.mock('./SwapProvider', () => ({
     swapType: GqlSorSwapTypeValues.ExactIn,
     tokenInInfo: undefined,
     tokenOutInfo: undefined,
-    handler: { constructor: { name: 'BaseDefaultSwapHandler' } },
+    handler: { constructor: { name: 'DefaultSwapHandler' } },
   }),
 }))
 
@@ -39,8 +39,8 @@ vi.mock('./handlers/NativeWrap.handler', () => ({
   NativeWrapHandler: class NativeWrapHandler {},
 }))
 
-vi.mock('./handlers/BaseDefaultSwap.handler', () => ({
-  BaseDefaultSwapHandler: class BaseDefaultSwapHandler {},
+vi.mock('./handlers/DefaultSwap.handler', () => ({
+  DefaultSwapHandler: class DefaultSwapHandler {},
 }))
 
 vi.mock('@repo/lib/shared/components/icons/InfoIcon', () => ({

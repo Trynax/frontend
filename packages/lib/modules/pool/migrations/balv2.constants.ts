@@ -46,6 +46,11 @@ export function isBalV2SupportedChain(chainId: number): chainId is BalV2Supporte
   return chainId === ChainId.MAINNET || chainId === ChainId.BASE
 }
 
+export const balancerV2VaultAbi = parseAbi([
+  'function getPoolTokens(bytes32 poolId) view returns (address[] tokens, uint256[] balances, uint256 lastChangeBlock)',
+  'function exitPool(bytes32 poolId, address sender, address recipient, (address[] assets, uint256[] minAmountsOut, bytes userData, bool toInternalBalance) request)',
+])
+
 export const balancerV2PoolReadAbi = parseAbi([
   'function name() view returns (string)',
   'function symbol() view returns (string)',

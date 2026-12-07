@@ -23,7 +23,7 @@ import {
   VStack,
 } from '@chakra-ui/react'
 import { PoolListSearch } from './PoolListSearch'
-import { DEFAULT_MIN_TVL, PROTOCOL_VERSION_TABS } from './usePoolListQueryState'
+import { DEFAULT_MIN_TVL } from './usePoolListQueryState'
 import {
   PoolFilterType,
   poolHookTagFilters,
@@ -43,11 +43,7 @@ import { getChainShortName } from '@repo/lib/config/app.config'
 import { usePoolList } from './PoolListProvider'
 import { MultiSelect } from '@repo/lib/shared/components/inputs/MultiSelect'
 import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
-import { GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import Image from 'next/image'
-import ButtonGroup, {
-  ButtonGroupOption,
-} from '@repo/lib/shared/components/btns/button-group/ButtonGroup'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 import { useSupportedNetworks } from '../../chains/useSupportedNetworks'
 import { poolTypeLabel } from '../pool.helpers'
@@ -58,15 +54,7 @@ import { TooltipWithTouch } from '@repo/lib/shared/components/tooltips/TooltipWi
 
 export function useFilterTagsVisible() {
   const {
-    queryState: {
-      networks,
-      poolTypes,
-      minTvl,
-      poolTags,
-      poolHookTags,
-      protocolVersion,
-      joinablePools,
-    },
+    queryState: { networks, poolTypes, minTvl, poolTags, poolHookTags, joinablePools },
   } = usePoolList()
 
   return (
@@ -75,8 +63,7 @@ export function useFilterTagsVisible() {
     minTvl !== DEFAULT_MIN_TVL ||
     poolTags.length > 0 ||
     poolHookTags.length > 0 ||
-    joinablePools ||
-    !!protocolVersion
+    joinablePools
   )
 }
 
@@ -264,8 +251,6 @@ export interface FilterTagsPops {
   poolTypes: PoolFilterType[]
   togglePoolType: (checked: boolean, value: PoolFilterType) => void
   poolTypeLabel: (poolType: PoolFilterType) => string
-  protocolVersion: number | null
-  setProtocolVersion: (value: number | null) => void
   minTvl?: number
   setMinTvl?: (value: number | null) => void
   poolTags?: PoolTagType[]
@@ -298,8 +283,6 @@ export function FilterTags({
   poolHookTagLabel,
   joinablePools,
   toggleJoinablePools,
-  protocolVersion,
-  setProtocolVersion,
 }: FilterTagsPops) {
   const { toCurrency } = useCurrency()
 
@@ -311,8 +294,7 @@ export function FilterTags({
     (poolTags ? poolTags.length === 0 : true) &&
     !includeExpiredPools &&
     (poolHookTags ? poolHookTags.length === 0 : true) &&
-    !joinablePools &&
-    !protocolVersion
+    !joinablePools
   ) {
     return <Box display={{ base: 'flex', md: 'none' }} minHeight="32px" />
   }
@@ -320,14 +302,6 @@ export function FilterTags({
   return (
     <HStack spacing="sm" wrap="wrap">
       <AnimatePresence>
-        {protocolVersion && setProtocolVersion && (
-          <AnimatedTag
-            key="protocolVersion"
-            label={protocolVersion === 1 ? 'CoW' : `v${protocolVersion}`}
-            onClose={() => setProtocolVersion(null)}
-          />
-        )}
-
         {poolTypes.map(poolType => (
           <AnimatedTag
             key={poolType}
@@ -433,53 +407,6 @@ export const FilterButton = forwardRef<ButtonProps & { totalFilterCount: number 
   }
 )
 
-export interface ProtocolVersionFilterProps {
-  setProtocolVersion: (version: number | null) => any
-  protocolVersion: number | null
-  poolTypes: PoolFilterType[]
-  hideProtocolVersion?: string[]
-}
-
-export function ProtocolVersionFilter({
-  setProtocolVersion,
-  protocolVersion,
-  poolTypes,
-  hideProtocolVersion,
-}: ProtocolVersionFilterProps) {
-  const tabs = PROTOCOL_VERSION_TABS
-
-  const activeProtocolVersionTab =
-    protocolVersion === 3
-      ? PROTOCOL_VERSION_TABS[2]
-      : protocolVersion === 2
-        ? PROTOCOL_VERSION_TABS[1]
-        : poolTypes.includes(GqlPoolTypeValues.CowAmm) || protocolVersion === 1
-          ? PROTOCOL_VERSION_TABS[3]
-          : PROTOCOL_VERSION_TABS[0]
-
-  function toggleTab(option: ButtonGroupOption) {
-    if (option.value === 'v3') {
-      setProtocolVersion(3)
-    } else if (option.value === 'v2') {
-      setProtocolVersion(2)
-    } else if (option.value === 'cow') {
-      setProtocolVersion(1)
-    } else {
-      setProtocolVersion(null)
-    }
-  }
-
-  return (
-    <ButtonGroup
-      currentOption={activeProtocolVersionTab}
-      groupId="protocol-version"
-      onChange={toggleTab}
-      options={tabs.filter(tab => !(hideProtocolVersion ?? []).includes(tab.value))}
-      size="xxs"
-    />
-  )
-}
-
 export function PoolListFilters() {
   const { isConnected } = useUserAccount()
   const [isPopoverOpen, setIsPopoverOpen] = useState(false)
@@ -494,8 +421,6 @@ export function PoolListFilters() {
       setNetworks,
       togglePoolType,
       poolTypes,
-      setProtocolVersion,
-      protocolVersion,
     },
   } = usePoolList()
 
@@ -578,23 +503,6 @@ export function PoolListFilters() {
                             setNetworks={setNetworks}
                             toggledNetworks={toggledNetworks}
                             toggleNetwork={toggleNetwork}
-                          />
-                        </Box>
-                      )}
-                      {PROTOCOL_VERSION_TABS.filter(
-                        tab =>
-                          tab.value !== 'all' &&
-                          !(PROJECT_CONFIG.options.hideProtocolVersion ?? []).includes(tab.value)
-                      ).length > 0 && (
-                        <Box as={motion.div} variants={staggeredFadeInUp}>
-                          <Heading as="h3" mb="sm" size="sm">
-                            Protocol version
-                          </Heading>
-                          <ProtocolVersionFilter
-                            hideProtocolVersion={PROJECT_CONFIG.options.hideProtocolVersion}
-                            poolTypes={poolTypes}
-                            protocolVersion={protocolVersion}
-                            setProtocolVersion={setProtocolVersion}
                           />
                         </Box>
                       )}

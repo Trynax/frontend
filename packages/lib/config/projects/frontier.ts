@@ -48,7 +48,6 @@ export const ProjectConfigFrontier: ProjectConfig = {
     poolDisplayType: PoolDisplayType.TokenPills,
     hidePoolTags: ['DYNAMIC_ECLP', 'VE8020'],
     hidePoolTypes: hiddenPoolTypes,
-    hideProtocolVersion: ['v2', 'v3', 'cow'],
     hideHooksFilters: true,
     requireHookReview: false,
     showPoolName: false,

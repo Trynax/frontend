@@ -34,28 +34,8 @@ import {
 } from '../pool.types'
 import { PaginationState } from '@repo/lib/shared/components/pagination/pagination.types'
 
-import { ButtonGroupOption } from '@repo/lib/shared/components/btns/button-group/ButtonGroup'
 import { useEffect } from 'react'
 import { useSupportedNetworks } from '../../chains/useSupportedNetworks'
-
-export const PROTOCOL_VERSION_TABS: ButtonGroupOption[] = [
-  {
-    value: 'all',
-    label: 'All',
-  },
-  {
-    value: 'v2',
-    label: 'v2',
-  },
-  {
-    value: 'v3',
-    label: 'v3',
-  },
-  {
-    value: 'cow',
-    label: 'CoW',
-  },
-] as const
 
 const JOINABLE_POOLS_FIRST = 100
 export const DEFAULT_MIN_TVL = 100
@@ -75,7 +55,6 @@ const poolListQueryStateParsers = {
   networks: parseAsArrayOf(parseAsStringEnum<AppChain>(Object.values(GqlChainValues))).withDefault(
     []
   ),
-  protocolVersion: parseAsInteger,
   textSearch: parseAsString,
   userAddress: parseAsString,
   joinablePools: parseAsStringLiteral(['true'] as const),
@@ -105,11 +84,6 @@ export function usePoolListQueryState() {
   const [orderDirection, setOrderDirection] = useQueryState(
     'orderDirection',
     poolListQueryStateParsers.orderDirection
-  )
-
-  const [protocolVersion, setProtocolVersion] = useQueryState(
-    'protocolVersion',
-    poolListQueryStateParsers.protocolVersion
   )
 
   const [textSearch, setTextSearch] = useQueryState(
@@ -283,7 +257,6 @@ export function usePoolListQueryState() {
     setSkip(null)
     setOrderBy(null)
     setOrderDirection(null)
-    setProtocolVersion(null)
     setPoolHookTags(null)
     setJoinablePoolsValue(null)
   }
@@ -307,7 +280,6 @@ export function usePoolListQueryState() {
     (userAddress ? 1 : 0) +
     (minTvl !== DEFAULT_MIN_TVL ? 1 : 0) +
     poolTags.length +
-    (protocolVersion ? 1 : 0) +
     poolHookTags.length +
     (joinablePools ? 1 : 0)
 
@@ -348,7 +320,6 @@ export function usePoolListQueryState() {
           ? [...mappedPoolTags, ...(poolHookTags || [])]
           : null,
       tagNotIn: ['BLACK_LISTED'],
-      protocolVersionIn: protocolVersion ? [protocolVersion] : undefined,
       reviewedOnly: true,
     },
     textSearch,
@@ -368,7 +339,6 @@ export function usePoolListQueryState() {
       poolTypes,
       networks: activeSelectedNetworks,
       textSearch,
-      protocolVersion,
     },
     toggleUserAddress,
     toggleNetwork,
@@ -387,9 +357,7 @@ export function usePoolListQueryState() {
     poolTagLabel,
     poolHookTagLabel,
     setNetworks,
-    setProtocolVersion,
     poolTags,
-    protocolVersion,
     minTvl,
     searchText: textSearch,
     pagination,

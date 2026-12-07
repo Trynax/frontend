@@ -20,7 +20,7 @@ vi.mock('@repo/lib/config/app.config', async importOriginal => {
         nativeAsset: { address: TEST_ADDRESSES.eth },
         supportedWrappers: [],
       },
-      contracts: { balancer: { vaultV2: TEST_ADDRESSES.vaultV2 } },
+      contracts: { balancer: { vaultV3: TEST_ADDRESSES.vaultV3 } },
     })),
     getChainId: vi.fn(() => 1),
     getNativeAssetAddress: vi.fn(() => TEST_ADDRESSES.eth),

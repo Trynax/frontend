@@ -1,8 +1,6 @@
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { NetworkConfig } from '../config.types'
 import { convertHexToLowerCase } from '@repo/lib/shared/utils/objects'
-import { CSP_ISSUE_POOL_IDS } from '@repo/lib/shared/data/csp-issue'
-import { PoolIssue } from '@repo/lib/modules/pool/alerts/pool-issues/PoolIssue.type'
 import { zeroAddress } from 'viem'
 import { plasma } from 'viem/chains'
 
@@ -44,14 +42,10 @@ const networkConfig: NetworkConfig = {
     multicall2: zeroAddress,
     multicall3: '0xca11bde05977b3631167028862be2a173976ca11',
     balancer: {
-      vaultV2: '0xba12222222228d8ba445958a75a0704d566bf2c8',
-      relayerV6: zeroAddress,
       minter: zeroAddress,
     },
   },
-  pools: convertHexToLowerCase({
-    issues: { [PoolIssue.CspPoolVulnWarning]: CSP_ISSUE_POOL_IDS[GqlChainValues.Plasma] },
-  }),
+  pools: convertHexToLowerCase({}),
   supportsVeBalSync: false,
 }
 
