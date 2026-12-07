@@ -42,6 +42,13 @@ describe('formatters', () => {
     expect(formatSignedPercent(0)).toBe('0%')
   })
 
+  test('keeps the 2-decimal format for values that round up to 1%', () => {
+    expect(formatSignedPercent(0.9949)).toBe('+0.995%')
+    expect(formatSignedPercent(0.9996)).toBe('+1.00%')
+    expect(formatSignedPercent(-0.99999)).toBe('-1.00%')
+    expect(formatSignedPercent(1.0001)).toBe('+1.00%')
+  })
+
   test('formats notional USD concisely across small, regular, and large amounts', () => {
     expect(formatNotionalUsd(0.0005)).toBe('<$0.001')
     expect(formatNotionalUsd(123.456)).toBe('$123.46')

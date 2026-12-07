@@ -620,6 +620,7 @@ export function useEclpChartLogic(
     xMin,
     xMax,
     yMax,
+    isReversed,
     toggleIsReversed,
     hasRateAdjustment,
     isNormalized,

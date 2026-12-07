@@ -46,11 +46,15 @@ function signOf(value: number): string {
 function formatMagnitude(abs: number): string {
   if (abs === 0) return '0'
 
-  if (abs >= 1) {
-    return abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  // Round first so values like 0.9996 (-> 1.00) take the >= 1 branch and render '1.00',
+  // not '1', keeping the format consistent across the 1% boundary.
+  const rounded = abs >= 1 ? abs : Number(abs.toPrecision(3))
+
+  if (rounded >= 1) {
+    return rounded.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   }
 
-  return Number(abs.toPrecision(3)).toLocaleString('en-US', { maximumSignificantDigits: 3 })
+  return rounded.toLocaleString('en-US', { maximumSignificantDigits: 3 })
 }
 
 export function formatSignedPercent(percent: number): string {

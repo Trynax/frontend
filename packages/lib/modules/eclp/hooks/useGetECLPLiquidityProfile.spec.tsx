@@ -214,7 +214,10 @@ function createNonBoostedLstPool(): Pool {
 
 describe('useGetECLPLiquidityProfile', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    // Reset implementations / return values too, so a test that fails mid-way can't leak its
+    // priceFor, pool or rate mocks into the next test.
+    vi.resetAllMocks()
+    mockPriceFor.mockImplementation(() => 0)
   })
 
   it('displays market wstETH/rETH prices by default and switches to normalized bounds on toggle', () => {
@@ -385,8 +388,6 @@ describe('useGetECLPLiquidityProfile', () => {
 
     const { result: zeroRateResult } = renderHook(() => useGetECLPLiquidityProfile())
     expect(zeroRateResult.current.calcSwapFromSpot).toBeUndefined()
-
-    mockPriceFor.mockReturnValue(0)
   })
 
   it('pins underlying bounds and omits toggle when plain ERC-4626 unwrap matches live tokenRates', () => {

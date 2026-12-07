@@ -55,6 +55,8 @@ export function EclpChart() {
     calcSwapFromSpot,
     canMeasureFromSpot,
     showPriceMeasure,
+    isReversed,
+    isNormalized,
   } = useEclpChart()
 
   // echarts-for-react creates a temporary instance on mount and replaces it after the first
@@ -125,6 +127,15 @@ export function EclpChart() {
   // Last hovered price & cursor Y, so mouse moves and resizes redraw smoothly.
   const hoverPriceRef = useRef<number | undefined>(undefined)
   const cursorYRef = useRef<number | undefined>(undefined)
+
+  // Flipping Reversed / Normalized rescales the price axis, so a remembered hover price would
+  // point at a different target (touch devices may never fire `globalout` to clear it).
+  // Declared before the binding effect below so it runs first in the same commit.
+  useEffect(() => {
+    hoverPriceRef.current = undefined
+    cursorYRef.current = undefined
+    setMeasure(prev => (prev?.hover ? { ...prev, hover: undefined } : prev))
+  }, [isReversed, isNormalized])
 
   useEffect(() => {
     if (!showPriceMeasure) {
@@ -297,7 +308,9 @@ function SpotMeasureOverlay({
             {`${fNum('tokenRatio', spotPrice)} → ${fNum('tokenRatio', hover.price)} (${formatSignedPercent(distance.percent)})`}
             {swapFromSpot ? (
               <Text color="gray.300" fontSize="xs" fontWeight="medium" lineHeight="1.4">
-                Swap {fNum('token', swapFromSpot.sellAmount)} {swapFromSpot.sellSymbol} →{' '}
+                {/* Estimate: the LP share of the swap fee stays in the pool and nudges the
+                    final price slightly past the target. */}
+                Swap ≈ {fNum('token', swapFromSpot.sellAmount)} {swapFromSpot.sellSymbol} →{' '}
                 {fNum('token', swapFromSpot.buyAmount)} {swapFromSpot.buySymbol}
                 {swapFromSpot.notionalUsd !== null
                   ? ` (≈ ${formatNotionalUsd(swapFromSpot.notionalUsd)})`
