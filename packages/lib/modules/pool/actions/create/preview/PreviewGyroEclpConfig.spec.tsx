@@ -262,10 +262,10 @@ describe('PreviewGyroEclpConfig', () => {
     render(<PreviewHarness />)
 
     expect(screen.getByTestId('eclp-echarts')).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: 'Show price impact' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Show depth' })).not.toBeInTheDocument()
   })
 
-  test('shows Show price impact toggle when in range and hides floating ECharts tooltip content while active', () => {
+  test('shows Show depth toggle when in range and hides floating ECharts tooltip content while active', () => {
     mockChartRender.mockClear()
     mockSpotPrice.numerator = '1'
     mockSpotPrice.denominator = '1'
@@ -279,7 +279,7 @@ describe('PreviewGyroEclpConfig', () => {
 
     render(<MeasureHarness />)
 
-    const checkbox = screen.getByRole('checkbox', { name: 'Show price impact' })
+    const checkbox = screen.getByRole('checkbox', { name: 'Show depth' })
     expect(checkbox).not.toBeChecked()
     expect(screen.queryByTestId('eclp-price-measure')).not.toBeInTheDocument()
 
@@ -307,7 +307,7 @@ describe('PreviewGyroEclpConfig', () => {
     )
   })
 
-  test('Show price impact measures from current price vertical and tracks cursor Y', () => {
+  test('Show depth measures from current price vertical and tracks cursor Y', () => {
     mockChartRender.mockClear()
     mockSpotPrice.numerator = '1'
     mockSpotPrice.denominator = '1'
@@ -320,7 +320,7 @@ describe('PreviewGyroEclpConfig', () => {
     }
 
     render(<MeasureHarness />)
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show price impact' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show depth' }))
 
     const { fakeChart, chartHandlers, zrHandlers } = bindFakeChart()
 
@@ -365,7 +365,7 @@ describe('PreviewGyroEclpConfig', () => {
     }
 
     render(<MeasureHarness />)
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Show price impact' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show depth' }))
 
     const { chartHandlers } = bindFakeChart()
 
@@ -387,7 +387,7 @@ describe('PreviewGyroEclpConfig', () => {
     expect(screen.queryByTestId('eclp-price-measure')).not.toBeInTheDocument()
   })
 
-  test('hides Show price impact toggle when there is no chart or when current price is out of range', () => {
+  test('hides Show depth toggle when there is no chart or when current price is out of range', () => {
     currentEclpValues = {
       alpha: '.',
       beta: '.',
@@ -396,7 +396,7 @@ describe('PreviewGyroEclpConfig', () => {
     }
 
     const { rerender } = render(<MeasureHarness />)
-    expect(screen.queryByRole('checkbox', { name: 'Show price impact' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Show depth' })).not.toBeInTheDocument()
 
     // Spot (1.5) outside [0.99, 1.01] -> out of range -> toggle hidden
     mockSpotPrice.numerator = '1.5'
@@ -411,7 +411,7 @@ describe('PreviewGyroEclpConfig', () => {
 
     rerender(<MeasureHarness />)
     expect(screen.getByTestId('eclp-echarts')).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: 'Show price impact' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'Show depth' })).not.toBeInTheDocument()
   })
 
   test('shows market-scaled summary cards by default and switches between Market and Normalized', () => {
