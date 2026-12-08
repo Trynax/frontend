@@ -3,10 +3,13 @@ import { Address, encodeAbiParameters, encodeEventTopics, erc20Abi, Log, parseUn
 import { describe, expect, it } from 'vitest'
 import {
   buildStableLegRatioKey,
+  calcZapBptValueDelta,
   calcZapSwapPriceImpact,
   computeSplit,
   extractProportionalBalances,
+  formatZapValueDelta,
   getReceivedAmounts,
+  getZapBptValueDeltaColor,
   getZapPriceImpactLevel,
   hasZapPriceImpactEscalated,
   hasZapSplitConverged,
@@ -283,5 +286,28 @@ describe('hasZapSplitConverged', () => {
     // Tiny direct leg (1%) shifts 40% when swap leg (99%) shifts 0.4% -> must NOT skip Pass 2
     expect(hasZapSplitConverged([10_000n, 990_000n], [6_000n, 994_000n])).toBe(false)
     expect(hasZapSplitConverged([], [])).toBe(false)
+  })
+})
+
+describe('calcZapBptValueDelta, formatZapValueDelta & getZapBptValueDeltaColor', () => {
+  it('computes signed fractional delta and guards missing/non-positive USD values', () => {
+    expect(calcZapBptValueDelta(989.77, 999.84)).toBeCloseTo(-0.01007, 4)
+    expect(calcZapBptValueDelta(1002, 1000)).toBeCloseTo(0.002, 6)
+    expect(calcZapBptValueDelta(undefined, 1000)).toBeUndefined()
+    expect(calcZapBptValueDelta(0, 1000)).toBeUndefined()
+    expect(calcZapBptValueDelta(990, 0)).toBeUndefined()
+  })
+
+  it('formats negative, positive, tiny, and zero deltas cleanly without dropping negative signs', () => {
+    expect(formatZapValueDelta(-0.01007)).toBe('-1.01%')
+    expect(formatZapValueDelta(0.0025)).toBe('+0.25%')
+    expect(formatZapValueDelta(-0.00004)).toBe('-<0.01%')
+    expect(formatZapValueDelta(0)).toBe('0.00%')
+  })
+
+  it('maps delta severity to neutral, warning, and error color tokens', () => {
+    expect(getZapBptValueDeltaColor(-0.01)).toBe('font.secondary')
+    expect(getZapBptValueDeltaColor(-0.025)).toBe('font.warning')
+    expect(getZapBptValueDeltaColor(-0.06)).toBe('font.error')
   })
 })

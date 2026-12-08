@@ -9,6 +9,7 @@ import type { PriceImpactLevel } from '@repo/lib/modules/price-impact/PriceImpac
 import { getPriceImpactLevel } from '@repo/lib/modules/price-impact/price-impact.utils'
 import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
+import { fNum } from '@repo/lib/shared/utils/numbers'
 import { Address, erc20Abi, formatUnits, Log, parseEventLogs } from 'viem'
 import { ZapLeg } from './zap.types'
 
@@ -262,6 +263,49 @@ export function calcZapSwapPriceImpact(
   }
 
   return Math.max(0, 1 - expectedOutUsd / amountInUsd)
+}
+
+/**
+ * Computes the signed fractional difference between the estimated (minimum) LP token USD value
+ * and the input USD value (e.g. -0.0101 means -1.01% below input).
+ * Reflects swap price impact, swap slippage, and the proportional deposit slippage buffer.
+ */
+export function calcZapBptValueDelta(
+  bptOutUsd: number | undefined,
+  amountInUsd: number
+): number | undefined {
+  if (
+    bptOutUsd === undefined ||
+    !(bptOutUsd > 0) ||
+    !Number.isFinite(bptOutUsd) ||
+    !(amountInUsd > 0) ||
+    !Number.isFinite(amountInUsd)
+  ) {
+    return undefined
+  }
+
+  return (bptOutUsd - amountInUsd) / amountInUsd
+}
+
+/**
+ * Formats a signed fractional delta for LP value vs. input (e.g. -0.0101 -> "-1.01%").
+ */
+export function formatZapValueDelta(delta: number): string {
+  const abs = Math.abs(delta)
+  if (abs === 0) return '0.00%'
+
+  const formatted = fNum('priceImpact', abs)
+  return delta < 0 ? `-${formatted}` : `+${formatted}`
+}
+
+/**
+ * Returns the UI text color token for an LP-value-vs-input delta.
+ * Routine slippage buffers (~1-2%) stay neutral; larger drops highlight warning/error.
+ */
+export function getZapBptValueDeltaColor(delta: number): string {
+  if (delta <= -0.05) return 'font.error'
+  if (delta <= -0.02) return 'font.warning'
+  return 'font.secondary'
 }
 
 /**

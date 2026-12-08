@@ -24,6 +24,7 @@ import { useZapSteps } from './useZapSteps'
 import { useZapWalletCapability } from './useZapWalletCapability'
 import {
   buildStableLegRatioKey,
+  calcZapBptValueDelta,
   calcZapSwapPriceImpact,
   extractProportionalBalances,
 } from './zap.helpers'
@@ -251,6 +252,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
   const bptUsdPrice = priceFor(pool.address, chain)
   const bptOutUsd = bptOutHuman && bptUsdPrice > 0 ? Number(bptOutHuman) * bptUsdPrice : undefined
   const amountInUsd = Number(formatUnits(amountInRaw, tokenIn?.decimals ?? 18)) * tokenInUsdPrice
+  const bptOutValueDelta = calcZapBptValueDelta(bptOutUsd, amountInUsd)
 
   const swapPriceImpact = useMemo(
     () =>
@@ -272,6 +274,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
     amountInUsd,
     bptOutHuman,
     bptOutUsd,
+    bptOutValueDelta,
     swapPriceImpact,
     isAutoRefreshActive,
     lastQuotedAt,

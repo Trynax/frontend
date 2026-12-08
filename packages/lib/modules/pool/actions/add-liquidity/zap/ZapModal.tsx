@@ -14,6 +14,7 @@ import {
   ModalProps,
   Skeleton,
   Text,
+  Tooltip,
   VStack,
 } from '@chakra-ui/react'
 import { usePoolRedirect } from '@repo/lib/modules/pool/pool.hooks'
@@ -24,6 +25,7 @@ import { getPriceImpactColor } from '@repo/lib/modules/price-impact/price-impact
 import { TokenIcon } from '@repo/lib/modules/tokens/TokenIcon'
 import { ApiToken } from '@repo/lib/modules/tokens/token.types'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
+import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { useAddLiquidityReceipt } from '@repo/lib/modules/transactions/transaction-steps/receipts/receipt.hooks'
 import { DesktopStepTracker } from '@repo/lib/modules/transactions/transaction-steps/step-tracker/DesktopStepTracker'
 import { MobileStepTracker } from '@repo/lib/modules/transactions/transaction-steps/step-tracker/MobileStepTracker'
@@ -45,7 +47,12 @@ import { ExternalLink } from 'lucide-react'
 import { RefObject, useEffect, useRef, useState } from 'react'
 import { formatUnits } from 'viem'
 import { UseZapResponse, ZAP_QUOTE_REFRESH_MS } from './useZap'
-import { getZapPriceImpactLevel, hasZapPriceImpactEscalated } from './zap.helpers'
+import {
+  formatZapValueDelta,
+  getZapBptValueDeltaColor,
+  getZapPriceImpactLevel,
+  hasZapPriceImpactEscalated,
+} from './zap.helpers'
 
 type Props = {
   isOpen: boolean
@@ -84,6 +91,7 @@ export function ZapModal({
   const { userAddress } = useUserAccount()
   const { redirectToPoolPage } = usePoolRedirect(pool)
   const { stopTokenPricePolling, startTokenPricePolling } = useTokens()
+  const { slippage } = useUserSettings()
   const { priceImpactLevel: approvedPriceImpactLevel } = usePriceImpact()
   const { toCurrency } = useCurrency()
   const initialFocusRef = useRef(null)
@@ -102,6 +110,7 @@ export function ZapModal({
     isBatchSizeLimited,
     bptOutHuman,
     bptOutUsd,
+    bptOutValueDelta,
     amountInUsd,
     swapPriceImpact,
     swapTxHashes,
@@ -301,14 +310,37 @@ export function ZapModal({
                     {addSimulationQuery.isLoading && !bptOutHuman ? (
                       <Skeleton h="5" w="24" />
                     ) : (
-                      <Text fontSize="sm" fontWeight="bold">
-                        {isSuccess && receiptProps.receivedBptUnits
-                          ? fNum('token', receiptProps.receivedBptUnits)
-                          : bptOutHuman
-                            ? fNum('token', bptOutHuman)
-                            : '-'}
-                        {!isSuccess && bptOutUsd ? ` (${toCurrency(bptOutUsd)})` : ''}
-                      </Text>
+                      <Tooltip
+                        isDisabled={isSuccess || bptOutValueDelta === undefined}
+                        label={`Minimum LP value after swap impact plus your ${fNum('slippage', slippage)} slippage buffer on swaps and proportional deposit. Any unspent remainder stays in your wallet.`}
+                      >
+                        <Text fontSize="sm" fontWeight="bold">
+                          {isSuccess && receiptProps.receivedBptUnits
+                            ? fNum('token', receiptProps.receivedBptUnits)
+                            : bptOutHuman
+                              ? fNum('token', bptOutHuman)
+                              : '-'}
+                          {!isSuccess && bptOutUsd ? (
+                            <>
+                              {' ('}
+                              {toCurrency(bptOutUsd)}
+                              {bptOutValueDelta !== undefined && (
+                                <>
+                                  {', '}
+                                  <Text
+                                    as="span"
+                                    color={getZapBptValueDeltaColor(bptOutValueDelta)}
+                                    fontWeight="medium"
+                                  >
+                                    {formatZapValueDelta(bptOutValueDelta)}
+                                  </Text>
+                                </>
+                              )}
+                              {')'}
+                            </>
+                          ) : null}
+                        </Text>
+                      </Tooltip>
                     )}
                   </HStack>
 
@@ -323,8 +355,19 @@ export function ZapModal({
                     </Text>
                   </HStack>
 
+                  <HStack justify="space-between">
+                    <Text color="font.secondary" fontSize="xs">
+                      Max slippage (swaps &amp; deposit)
+                    </Text>
+                    <Text color="font.secondary" fontSize="xs">
+                      {fNum('slippage', slippage)} each
+                    </Text>
+                  </HStack>
+
                   <Text color="font.secondary" fontSize="xs">
-                    Any small unspent remainder from rounding or slippage stays in your wallet.
+                    Minimum LP estimate reflects swap impact plus your {fNum('slippage', slippage)}{' '}
+                    slippage buffer on swaps and deposit. Any unspent remainder stays in your
+                    wallet.
                   </Text>
                 </VStack>
               </Card>

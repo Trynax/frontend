@@ -63,7 +63,7 @@ describe('fetchKyberZapQuote', () => {
     vi.restoreAllMocks()
   })
 
-  it('skips POST /route/build in preview mode and builds sequentially in execute mode', async () => {
+  it('skips POST /route/build in preview mode and builds calldata in execute mode', async () => {
     const fetchRouteSpy = vi
       .spyOn(kyberApi, 'fetchKyberRoute')
       .mockImplementation(async ({ amountIn, tokenOut }) => ({
@@ -146,6 +146,69 @@ describe('fetchKyberZapQuote', () => {
       data: builtCalldata,
       value: 0n,
     })
+  })
+
+  it('builds POST /route/build calldata in parallel across multiple swap legs', async () => {
+    vi.spyOn(kyberApi, 'fetchKyberRoute').mockImplementation(async ({ amountIn, tokenOut }) => ({
+      routerAddress: routerV2,
+      routeSummary: {
+        tokenIn: KYBER_NATIVE_ADDRESS,
+        amountIn: amountIn.toString(),
+        tokenOut,
+        amountOut:
+          tokenOut.toLowerCase() === weth.toLowerCase()
+            ? amountIn.toString()
+            : ((amountIn * 2000n) / 10n ** 12n).toString(),
+      },
+    }))
+
+    // Hold the first build until the second build has also started to prove concurrent execution
+    let startedBuilds = 0
+    let releaseBuilds!: () => void
+
+    const bothStarted = new Promise<void>(resolve => {
+      releaseBuilds = resolve
+    })
+
+    const buildRouteSpy = vi
+      .spyOn(kyberApi, 'buildKyberRoute')
+      .mockImplementation(async ({ routeSummary }) => {
+        startedBuilds += 1
+        if (startedBuilds === 2) releaseBuilds()
+        await bothStarted
+
+        return {
+          amountIn: routeSummary.amountIn,
+          amountOut: routeSummary.amountOut,
+          data: encodeValidV2Swap({
+            srcToken: KYBER_NATIVE_ADDRESS,
+            dstToken: routeSummary.tokenOut as Address,
+            amount: BigInt(routeSummary.amountIn),
+            amountOut: BigInt(routeSummary.amountOut),
+          }),
+          routerAddress: routerV2,
+          transactionValue: routeSummary.amountIn,
+        }
+      })
+
+    const quote = await fetchKyberZapQuote({
+      chain: GqlChainValues.Mainnet,
+      tokenIn: { address: nativeEth, symbol: 'ETH', decimals: 18, usdPrice: 2000 },
+      amountInRaw: parseUnits('1', 18),
+      legs: [
+        { tokenAddress: weth, symbol: 'WETH', decimals: 18, proportionalAmount: 1, usdPrice: 2000 },
+        { tokenAddress: usdc, symbol: 'USDC', decimals: 6, proportionalAmount: 2000, usdPrice: 1 },
+      ],
+      slippagePercent: '0.5',
+      supportsNativeAdd: false,
+      mode: 'execute',
+      executorAddress: user,
+      deadline: 9999999999n,
+    })
+
+    expect(buildRouteSpy).toHaveBeenCalledTimes(2)
+    expect(quote.legs[0]!.kyberSwap).toBeDefined()
+    expect(quote.legs[1]!.kyberSwap).toBeDefined()
   })
 
   it('runs Pass 2 when Pass 1 effective rates shift the split by more than 0.5%', async () => {

@@ -58,7 +58,8 @@ function directLeg(leg: ZapLegInput, amountInRaw: bigint): ZapLeg {
  * 1. Estimate split using USD prices (or equal weights when prices are unavailable) and quote routes.
  * 2. Compute effective rates from Pass 1 (capturing fees + price impact). If the refined split
  *    diverges by more than 0.5% on any leg, re-quote with the updated split; otherwise reuse Pass 1.
- * 3. In 'execute' mode, sequentially build executable calldata for each non-direct leg.
+ * 3. In 'execute' mode, build and verify executable calldata in parallel across non-direct legs
+ *    (paced server-side by `/api/kyber/build`) so all legs stay fresh to the same block.
  */
 export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Promise<ZapQuote> {
   const {
@@ -191,62 +192,60 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
 
   const slippageBps = Number(slippageToBps(slippagePercent))
   const shouldBuildCalldata = mode === 'execute' && !!executorAddress
-  const zapLegs: ZapLeg[] = []
 
-  for (const [i, leg] of legs.entries()) {
-    if (isDirect[i]) {
-      zapLegs.push(directLeg(leg, split[i]!))
-      continue
-    }
+  const zapLegs: ZapLeg[] = await Promise.all(
+    legs.map(async (leg, i): Promise<ZapLeg> => {
+      if (isDirect[i]) return directLeg(leg, split[i]!)
 
-    const { route } = quotes[i]!
-    let expectedAmountOutRaw = BigInt(route.routeSummary.amountOut)
-    let kyberSwap: ZapLeg['kyberSwap']
+      const { route } = quotes[i]!
+      let expectedAmountOutRaw = BigInt(route.routeSummary.amountOut)
+      let kyberSwap: ZapLeg['kyberSwap']
 
-    if (shouldBuildCalldata) {
-      const built = await buildKyberRoute({
-        chain,
-        routeSummary: route.routeSummary,
-        account: executorAddress,
-        slippageBps,
-        deadline,
-        origin,
-        signal,
-      })
+      if (shouldBuildCalldata) {
+        const built = await buildKyberRoute({
+          chain,
+          routeSummary: route.routeSummary,
+          account: executorAddress,
+          slippageBps,
+          deadline,
+          origin,
+          signal,
+        })
 
-      const verified = verifyKyberBuiltRoute({
-        chain,
-        built,
-        expectedRouter: swapRouter,
-        expectedTokenIn: kyberTokenIn,
-        expectedTokenOut: leg.tokenAddress,
-        expectedAmountIn: split[i]!,
-        expectedTransactionValue: isNativeIn ? split[i]! : 0n,
-        expectedRecipient: executorAddress,
-        slippagePercent,
-      })
+        const verified = verifyKyberBuiltRoute({
+          chain,
+          built,
+          expectedRouter: swapRouter,
+          expectedTokenIn: kyberTokenIn,
+          expectedTokenOut: leg.tokenAddress,
+          expectedAmountIn: split[i]!,
+          expectedTransactionValue: isNativeIn ? split[i]! : 0n,
+          expectedRecipient: executorAddress,
+          slippagePercent,
+        })
 
-      expectedAmountOutRaw = verified.amountOut
+        expectedAmountOutRaw = verified.amountOut
 
-      kyberSwap = {
-        to: built.routerAddress,
-        data: built.data,
-        value: verified.transactionValue,
+        kyberSwap = {
+          to: built.routerAddress,
+          data: built.data,
+          value: verified.transactionValue,
+        }
       }
-    }
 
-    zapLegs.push({
-      tokenAddress: leg.tokenAddress,
-      symbol: leg.symbol,
-      decimals: leg.decimals,
-      proportionalAmount: leg.proportionalAmount,
-      isDirect: false,
-      amountInRaw: split[i]!,
-      expectedAmountOutRaw,
-      minAmountOutRaw: subtractSlippage(expectedAmountOutRaw, slippagePercent),
-      kyberSwap,
+      return {
+        tokenAddress: leg.tokenAddress,
+        symbol: leg.symbol,
+        decimals: leg.decimals,
+        proportionalAmount: leg.proportionalAmount,
+        isDirect: false,
+        amountInRaw: split[i]!,
+        expectedAmountOutRaw,
+        minAmountOutRaw: subtractSlippage(expectedAmountOutRaw, slippagePercent),
+        kyberSwap,
+      }
     })
-  }
+  )
 
   const swapAmountInRaw = zapLegs
     .filter(leg => !leg.isDirect)
