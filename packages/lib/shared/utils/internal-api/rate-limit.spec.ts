@@ -104,5 +104,20 @@ describe('rate-limit', () => {
 
       expect(limiter.consume(buildRequest({ 'do-connecting-ip': '192.0.2.9' }), 4)).toBeNull()
     })
+
+    it('supports per-IP-only limiting when maxGlobal is omitted', () => {
+      const limiter = createRateLimiter({
+        windowMs: 60_000,
+        maxPerIp: 2,
+      })
+
+      expect(limiter.check('192.0.2.1').allowed).toBe(true)
+      expect(limiter.check('192.0.2.1').allowed).toBe(true)
+      expect(limiter.check('192.0.2.1').allowed).toBe(false)
+
+      for (let i = 2; i <= 10; i += 1) {
+        expect(limiter.check(`192.0.2.${i}`).allowed).toBe(true)
+      }
+    })
   })
 })

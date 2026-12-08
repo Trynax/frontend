@@ -162,6 +162,16 @@ describe('proxyGraphqlRequest', () => {
         },
       ],
     })
+
+    // Other IPs remain unaffected (no shared global cap)
+    const otherIpRes = await proxyGraphqlRequest(
+      buildGraphqlRequest(
+        { operationName: 'GetPools', query: 'query GetPools { pools { id } }' },
+        { 'do-connecting-ip': '203.0.113.21' }
+      )
+    )
+
+    expect(otherIpRes.status).toBe(200)
   })
 
   it('logs anonymous 4xx queries, client/parse/input codes, and GraphQL Armor limit 4xx errors at warn', async () => {

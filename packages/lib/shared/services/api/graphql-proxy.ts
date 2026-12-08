@@ -14,7 +14,6 @@ const GRAPHQL_4XX_ERROR_WINDOW_MS = 5 * 60_000
 const MAX_4XX_ERROR_IP_ENTRIES = 5_000
 
 export const GRAPHQL_RATE_LIMIT_PER_IP = 120
-export const GRAPHQL_RATE_LIMIT_GLOBAL = 1_200
 
 const GRAPHQL_CLIENT_ERROR_CODES = new Set<string>([
   'BAD_REQUEST',
@@ -35,7 +34,6 @@ const GRAPHQL_ARMOR_LIMIT_PATTERNS = [
 const graphqlRateLimiter = createRateLimiter({
   windowMs: 60_000,
   maxPerIp: GRAPHQL_RATE_LIMIT_PER_IP,
-  maxGlobal: GRAPHQL_RATE_LIMIT_GLOBAL,
 })
 
 const perIp4xxErrorWindowMap = new Map<string, number>()

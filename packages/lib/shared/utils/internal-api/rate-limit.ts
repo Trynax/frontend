@@ -6,7 +6,7 @@ type RateLimitBucket = {
 export type RateLimiterOptions = {
   windowMs: number
   maxPerIp: number
-  maxGlobal: number
+  maxGlobal?: number
   maxEntries?: number
 }
 
@@ -94,14 +94,16 @@ export function createRateLimiter({
       }
     }
 
-    if (now >= globalBucket.resetAt) {
-      globalBucket = { count: 0, resetAt: now + windowMs }
-    }
+    if (maxGlobal !== undefined) {
+      if (now >= globalBucket.resetAt) {
+        globalBucket = { count: 0, resetAt: now + windowMs }
+      }
 
-    if (globalBucket.count + weight > maxGlobal) {
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((globalBucket.resetAt - now) / 1000)),
+      if (globalBucket.count + weight > maxGlobal) {
+        return {
+          allowed: false,
+          retryAfterSeconds: Math.max(1, Math.ceil((globalBucket.resetAt - now) / 1000)),
+        }
       }
     }
 
@@ -118,7 +120,10 @@ export function createRateLimiter({
       })
     }
 
-    globalBucket.count += weight
+    if (maxGlobal !== undefined) {
+      globalBucket.count += weight
+    }
+
     return { allowed: true }
   }
 
