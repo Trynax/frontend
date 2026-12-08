@@ -27,8 +27,13 @@ export function getClientIp(request: Pick<Request, 'headers'>): string {
   const forwardedFor = request.headers.get('x-forwarded-for')
 
   if (forwardedFor) {
-    const firstIp = forwardedFor.split(',')[0]?.trim()
-    if (firstIp) return firstIp
+    const ips = forwardedFor
+      .split(',')
+      .map(entry => entry.trim())
+      .filter(Boolean)
+
+    const rightmostIp = ips[ips.length - 1]
+    if (rightmostIp) return rightmostIp
   }
 
   return 'unknown'

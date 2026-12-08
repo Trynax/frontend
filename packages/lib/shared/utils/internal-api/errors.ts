@@ -1,5 +1,3 @@
-import { NextRequest } from 'next/server'
-
 function parseOrigin(value: string): string | undefined {
   try {
     const { origin } = new URL(value.trim())
@@ -16,17 +14,21 @@ export function getAllowedOrigins(): string[] {
     .filter(Boolean)
 }
 
+export function isAllowedOriginUrl(url: string | undefined, allowedOrigins: string[]): boolean {
+  if (!url) return false
+
+  const urlOrigin = parseOrigin(url)
+  if (!urlOrigin) return false
+
+  return allowedOrigins.some(allowed => parseOrigin(allowed) === urlOrigin)
+}
+
 export function isAllowedOrigin(
-  request: Pick<NextRequest, 'headers'>,
+  request: Pick<Request, 'headers'>,
   allowedOrigins: string[]
 ): boolean {
   const candidate = request.headers.get('origin')?.trim() || request.headers.get('referer')?.trim()
-  if (!candidate) return false
-
-  const requestOrigin = parseOrigin(candidate)
-  if (!requestOrigin) return false
-
-  return allowedOrigins.some(allowed => parseOrigin(allowed) === requestOrigin)
+  return isAllowedOriginUrl(candidate, allowedOrigins)
 }
 
 export function createForbiddenResponse(): Response {

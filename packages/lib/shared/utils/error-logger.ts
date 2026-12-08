@@ -5,18 +5,26 @@ import {
   frontierRouterAbiExtended,
 } from '@frontier-fi/sdk'
 import { isSwapWithNoPathsError } from './error-filters'
+import { readRequestBodyWithCap } from './internal-api/body'
 import {
   createBadRequestResponse,
   createForbiddenResponse,
   getAllowedOrigins,
   isAllowedOrigin,
+  isAllowedOriginUrl,
 } from './internal-api/errors'
-import { logServerEvent, truncateLongHex } from './server-log'
+import { createRateLimiter, getClientIp } from './internal-api/rate-limit'
+import { logServerEvent, stripAnsiAndControlChars, truncateLongHex } from './server-log'
 
 const MAX_LOG_BODY_BYTES = 16 * 1024
 const MAX_CLIENT_KEEPALIVE_BYTES = 12 * 1024
 const CLIENT_DEDUPE_WINDOW_MS = 30_000
 const MAX_CLIENT_DEDUPE_ENTRIES = 200
+const SERVER_DEDUPE_WINDOW_MS = 60_000
+const MAX_SERVER_DEDUPE_ENTRIES = 5_000
+const SERVER_DEDUPE_MESSAGE_PREFIX_CHARS = 96
+const HIGH_SEVERITY_CAP_WINDOW_MS = 10 * 60_000
+const MAX_HIGH_SEVERITY_IP_ENTRIES = 5_000
 const RATE_LIMIT_WINDOW_MS = 60_000
 const PER_IP_RATE_LIMIT_MAX = 20
 const GLOBAL_RATE_LIMIT_MAX = 120
@@ -104,7 +112,15 @@ export function getClientErrorContext(): ClientErrorContext {
 export function getCriticalFlow(url?: string): CriticalFlow | undefined {
   if (!url) return undefined
 
-  return CRITICAL_FLOW_PATHS.find(path => url.includes(path))
+  let pathToInspect = url
+
+  try {
+    pathToInspect = new URL(url).pathname
+  } catch {
+    // Fall back to raw string for relative paths
+  }
+
+  return CRITICAL_FLOW_PATHS.find(path => pathToInspect.includes(path))
 }
 
 /**
@@ -321,19 +337,21 @@ export function safeJsonStringify(value: unknown): string {
 
 const textEncoder = new TextEncoder()
 const clientErrorDedupeMap = new Map<string, number>()
+const serverErrorDedupeMap = new Map<string, number>()
+const perIpHighSeverityWindowMap = new Map<string, number>()
 
-type RateLimitBucket = {
-  count: number
-  resetAt: number
-}
-
-const perIpRateLimitMap = new Map<string, RateLimitBucket>()
-let globalRateLimitBucket: RateLimitBucket = { count: 0, resetAt: 0 }
+const clientErrorRateLimiter = createRateLimiter({
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  maxPerIp: PER_IP_RATE_LIMIT_MAX,
+  maxGlobal: GLOBAL_RATE_LIMIT_MAX,
+  maxEntries: MAX_RATE_LIMIT_ENTRIES,
+})
 
 export function resetErrorLoggerStateForTests(): void {
   clientErrorDedupeMap.clear()
-  perIpRateLimitMap.clear()
-  globalRateLimitBucket = { count: 0, resetAt: 0 }
+  serverErrorDedupeMap.clear()
+  perIpHighSeverityWindowMap.clear()
+  clientErrorRateLimiter.reset()
 }
 
 function shouldSendDeduplicatedClientError(dedupeKey: string): boolean {
@@ -446,122 +464,61 @@ export function reportClientError(payload: ClientErrorPayload): void {
   }
 }
 
-function getClientIp(request: NextRequest): string {
-  const doConnectingIp = request.headers.get('do-connecting-ip')?.trim()
-  if (doConnectingIp) return doConnectingIp
+function evictBoundedExpiryMap(map: Map<string, number>, maxEntries: number, now: number): void {
+  if (map.size < maxEntries) return
 
-  const forwardedFor = request.headers.get('x-forwarded-for')
-
-  if (forwardedFor) {
-    const firstIp = forwardedFor.split(',')[0]?.trim()
-    if (firstIp) return firstIp
+  for (const [key, expiresAt] of map) {
+    if (now >= expiresAt) {
+      map.delete(key)
+    }
   }
 
-  return 'unknown'
+  while (map.size >= maxEntries) {
+    const oldestKey = map.keys().next().value
+    if (oldestKey === undefined) break
+    map.delete(oldestKey)
+  }
 }
 
-function checkClientErrorRateLimit(
-  ip: string
-): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+function isDuplicateServerClientError(dedupeKey: string): boolean {
   const now = Date.now()
-  const existingIpBucket = perIpRateLimitMap.get(ip)
+  const existingExpiresAt = serverErrorDedupeMap.get(dedupeKey)
 
-  if (existingIpBucket && now < existingIpBucket.resetAt) {
-    if (existingIpBucket.count >= PER_IP_RATE_LIMIT_MAX) {
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((existingIpBucket.resetAt - now) / 1000)),
-      }
-    }
+  if (existingExpiresAt !== undefined && now < existingExpiresAt) {
+    return true
   }
 
-  if (now >= globalRateLimitBucket.resetAt) {
-    globalRateLimitBucket = { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS }
+  if (!serverErrorDedupeMap.has(dedupeKey)) {
+    evictBoundedExpiryMap(serverErrorDedupeMap, MAX_SERVER_DEDUPE_ENTRIES, now)
   }
 
-  if (globalRateLimitBucket.count >= GLOBAL_RATE_LIMIT_MAX) {
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil((globalRateLimitBucket.resetAt - now) / 1000)),
-    }
-  }
-
-  if (existingIpBucket && now < existingIpBucket.resetAt) {
-    existingIpBucket.count += 1
-  } else {
-    if (!perIpRateLimitMap.has(ip) && perIpRateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
-      for (const [key, bucket] of perIpRateLimitMap) {
-        if (now >= bucket.resetAt) {
-          perIpRateLimitMap.delete(key)
-        }
-      }
-
-      if (perIpRateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
-        const oldestKey = perIpRateLimitMap.keys().next().value
-
-        if (oldestKey !== undefined) {
-          perIpRateLimitMap.delete(oldestKey)
-        }
-      }
-    }
-
-    perIpRateLimitMap.set(ip, {
-      count: 1,
-      resetAt: now + RATE_LIMIT_WINDOW_MS,
-    })
-  }
-
-  globalRateLimitBucket.count += 1
-  return { allowed: true }
+  serverErrorDedupeMap.set(dedupeKey, now + SERVER_DEDUPE_WINDOW_MS)
+  return false
 }
 
-async function readRequestBodyWithCap(
-  request: NextRequest,
-  maxBytes: number
-): Promise<{ ok: true; text: string } | { ok: false; reason: 'too_large' | 'read_error' }> {
-  const contentLength = request.headers.get('content-length')
+function isHighSeverityClientError(
+  severity: 'fatal' | 'error' | 'warn' | undefined,
+  category: ClientErrorCategory | undefined
+): boolean {
+  return (
+    severity === 'fatal' || category === 'error-boundary' || category === 'global-error-boundary'
+  )
+}
 
-  if (contentLength && Number(contentLength) > maxBytes) {
-    return { ok: false, reason: 'too_large' }
+function allowHighSeverityLogForIp(ip: string): boolean {
+  const now = Date.now()
+  const existingExpiresAt = perIpHighSeverityWindowMap.get(ip)
+
+  if (existingExpiresAt !== undefined && now < existingExpiresAt) {
+    return false
   }
 
-  if (!request.body) {
-    return { ok: true, text: '' }
+  if (!perIpHighSeverityWindowMap.has(ip)) {
+    evictBoundedExpiryMap(perIpHighSeverityWindowMap, MAX_HIGH_SEVERITY_IP_ENTRIES, now)
   }
 
-  const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let totalBytes = 0
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-
-      if (value) {
-        totalBytes += value.byteLength
-
-        if (totalBytes > maxBytes) {
-          await reader.cancel().catch(() => {})
-          return { ok: false, reason: 'too_large' }
-        }
-
-        chunks.push(value)
-      }
-    }
-  } catch {
-    return { ok: false, reason: 'read_error' }
-  }
-
-  const combined = new Uint8Array(totalBytes)
-  let offset = 0
-
-  for (const chunk of chunks) {
-    combined.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-
-  return { ok: true, text: new TextDecoder().decode(combined) }
+  perIpHighSeverityWindowMap.set(ip, now + HIGH_SEVERITY_CAP_WINDOW_MS)
+  return true
 }
 
 function pickOwnNonEmptyString(record: Record<string, unknown>, key: string): string | undefined {
@@ -574,11 +531,14 @@ function pickOwnNonEmptyString(record: Record<string, unknown>, key: string): st
 }
 
 export async function handleClientErrorLogRequest(request: NextRequest): Promise<Response> {
-  if (!isAllowedOrigin(request, getAllowedOrigins())) {
+  const allowedOrigins = getAllowedOrigins()
+
+  if (!isAllowedOrigin(request, allowedOrigins)) {
     return createForbiddenResponse()
   }
 
-  const rateLimit = checkClientErrorRateLimit(getClientIp(request))
+  const clientIp = getClientIp(request)
+  const rateLimit = clientErrorRateLimiter.check(clientIp)
 
   if (!rateLimit.allowed) {
     return Response.json(
@@ -621,13 +581,13 @@ export async function handleClientErrorLogRequest(request: NextRequest): Promise
       ? (record.category as ClientErrorCategory)
       : undefined
 
-  const severity =
+  const rawSeverity =
     Object.hasOwn(record, 'severity') &&
     (record.severity === 'fatal' || record.severity === 'error')
       ? record.severity
       : undefined
 
-  const flow =
+  const rawFlow =
     Object.hasOwn(record, 'flow') &&
     typeof record.flow === 'string' &&
     CRITICAL_FLOW_SET.has(record.flow)
@@ -656,6 +616,44 @@ export async function handleClientErrorLogRequest(request: NextRequest): Promise
     fingerprint ||
     `Client ${category ?? 'unknown'} error`
 
+  const normalizedMessage = stripAnsiAndControlChars(message)
+  const hasAllowedUrl = isAllowedOriginUrl(url, allowedOrigins)
+  const derivedFlow = hasAllowedUrl ? getCriticalFlow(url) : undefined
+  const flow = rawFlow && derivedFlow && rawFlow === derivedFlow ? derivedFlow : undefined
+
+  let severity: 'fatal' | 'error' | 'warn' | undefined = rawSeverity
+
+  if (severity === 'fatal') {
+    const isAllowedFatal =
+      hasAllowedUrl &&
+      !isSwapWithNoPathsError(normalizedMessage) &&
+      (Boolean(flow) || category === 'tx-receipt-timeout')
+
+    if (!isAllowedFatal) {
+      severity = 'error'
+    }
+  }
+
+  const dedupeKey = [
+    clientIp,
+    category ?? '',
+    flow ?? '',
+    fingerprint ?? '',
+    errorName ?? '',
+    normalizedMessage.slice(0, SERVER_DEDUPE_MESSAGE_PREFIX_CHARS),
+  ].join('|')
+
+  if (isDuplicateServerClientError(dedupeKey)) {
+    return new Response(null, { status: 204 })
+  }
+
+  let level: 'error' | 'warn' = 'error'
+
+  if (isHighSeverityClientError(severity, category) && !allowHighSeverityLogForIp(clientIp)) {
+    level = 'warn'
+    severity = 'warn'
+  }
+
   const extra =
     Object.hasOwn(record, 'extra') &&
     record.extra !== null &&
@@ -669,7 +667,7 @@ export async function handleClientErrorLogRequest(request: NextRequest): Promise
   const variables = Object.hasOwn(record, 'variables') ? record.variables : undefined
 
   logServerEvent({
-    level: 'error',
+    level,
     source: 'client',
     category,
     severity,

@@ -14,7 +14,7 @@ describe('rate-limit', () => {
   })
 
   describe('getClientIp', () => {
-    it('prefers do-connecting-ip over x-forwarded-for and falls back to unknown', () => {
+    it('prefers do-connecting-ip, falls back to the rightmost non-empty x-forwarded-for entry, then unknown', () => {
       expect(
         getClientIp(
           buildRequest({
@@ -30,8 +30,17 @@ describe('rate-limit', () => {
             'x-forwarded-for': ' 198.51.100.1 , 198.51.100.2 ',
           })
         )
-      ).toBe('198.51.100.1')
+      ).toBe('198.51.100.2')
 
+      expect(
+        getClientIp(
+          buildRequest({
+            'x-forwarded-for': '198.51.100.1, 198.51.100.2,  ',
+          })
+        )
+      ).toBe('198.51.100.2')
+
+      expect(getClientIp(buildRequest({ 'x-forwarded-for': ' ,  ' }))).toBe('unknown')
       expect(getClientIp(buildRequest())).toBe('unknown')
     })
   })

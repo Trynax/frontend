@@ -4,6 +4,7 @@ import { isHash } from 'viem'
 import type { GqlChain } from '../../services/api/generated/graphql'
 import { chainIdHexForChain, drpcUrl } from '../rpc'
 import { logServerEvent, stripServerSecrets } from '../server-log'
+import { readRequestBodyWithCap } from './body'
 import {
   createBadRequestResponse,
   createForbiddenResponse,
@@ -109,55 +110,6 @@ function extractRpcMethod(body: unknown): string | undefined {
   }
 
   return undefined
-}
-
-async function readStreamedBodyWithCap(
-  request: NextRequest,
-  maxBytes: number
-): Promise<{ ok: true; text: string } | { ok: false; status: 400 | 413; message: string }> {
-  const contentLength = request.headers.get('content-length')
-
-  if (contentLength && Number(contentLength) > maxBytes) {
-    return { ok: false, status: 413, message: 'RPC request body too large' }
-  }
-
-  if (!request.body) {
-    return { ok: true, text: '' }
-  }
-
-  const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let totalBytes = 0
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-
-      if (value) {
-        totalBytes += value.byteLength
-
-        if (totalBytes > maxBytes) {
-          await reader.cancel().catch(() => {})
-          return { ok: false, status: 413, message: 'RPC request body too large' }
-        }
-
-        chunks.push(value)
-      }
-    }
-  } catch {
-    return { ok: false, status: 400, message: 'Invalid JSON-RPC request body' }
-  }
-
-  const combined = new Uint8Array(totalBytes)
-  let offset = 0
-
-  for (const chunk of chunks) {
-    combined.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-
-  return { ok: true, text: new TextDecoder().decode(combined) }
 }
 
 function isJsonRpcClientErrorEntry(entry: unknown): boolean {
@@ -376,10 +328,12 @@ export async function postRpcCall(request: NextRequest, chain: GqlChain): Promis
     )
   }
 
-  const bodyResult = await readStreamedBodyWithCap(request, MAX_RPC_BODY_BYTES)
+  const bodyResult = await readRequestBodyWithCap(request, MAX_RPC_BODY_BYTES)
 
   if (!bodyResult.ok) {
-    return Response.json({ error: bodyResult.message }, { status: bodyResult.status })
+    return bodyResult.reason === 'too_large'
+      ? Response.json({ error: 'RPC request body too large' }, { status: 413 })
+      : Response.json({ error: 'Invalid JSON-RPC request body' }, { status: 400 })
   }
 
   let rpcBody: unknown
