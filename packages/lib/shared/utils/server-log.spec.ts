@@ -3,6 +3,7 @@ import {
   formatServerLog,
   logServerEvent,
   MAX_SERVER_LOG_BYTES,
+  sanitizeStack,
   truncateLongHex,
 } from './server-log'
 
@@ -168,5 +169,65 @@ describe('server-log', () => {
     expect(errorSpy).toHaveBeenCalledOnce()
     expect(warnSpy).toHaveBeenCalledOnce()
     expect(logSpy).toHaveBeenCalledOnce()
+  })
+
+  it('strips NUL bytes, ANSI CSI/OSC/ESC escapes, and C0/C1 control chars while collapsing CRLF/tabs in leaf strings', () => {
+    const line = formatServerLog({
+      level: 'error',
+      source: 'client',
+      message:
+        '\u0000\u001b[31mANSI\u001b[0m \u001b]8;;https://example.test\u0007link\u001b]8;;\u0007\u0007\u007f\u0085',
+      shortMessage: 'line1\r\nline2\tindented\rnext\nlast',
+      extra: {
+        'bad\u0000key\r\n': '\u001b(Bvalue\u0001\u001f',
+        '__pro\u0000to__': { polluted: true },
+      },
+    })
+
+    expect(line.includes('\n')).toBe(false)
+    expect(line.includes('\r')).toBe(false)
+
+    const parsed = JSON.parse(line) as {
+      message: string
+      shortMessage: string
+      extra: Record<string, unknown>
+    }
+
+    expect(parsed.message).toBe('ANSI link')
+    expect(parsed.shortMessage).toBe('line1 line2 indented next last')
+    expect(parsed.extra['badkey ']).toBe('value')
+    expect(Object.prototype.hasOwnProperty.call(parsed.extra, 'polluted')).toBe(false)
+  })
+
+  it('strips control characters and ANSI escapes before redacting secrets and truncating long hex', () => {
+    vi.stubEnv('DRPC_API_KEY', 'super-secret-drpc-key')
+
+    const splitCalldata = `0x${'12345678'.repeat(4)}\u0000${'12345678'.repeat(4)}\u001b[31m${'ab'.repeat(29)}deadbeef\u001b[0m`
+
+    const line = formatServerLog({
+      level: 'error',
+      source: 'rpc-proxy',
+      message: `key=super-\u0000secret\u001b[31m-drpc-key\u001b[0m calldata=${splitCalldata}`,
+    })
+
+    expect(line).not.toContain('super-secret-drpc-key')
+
+    const parsed = JSON.parse(line) as { message: string }
+
+    expect(parsed.message).toBe(
+      'key=[REDACTED] calldata=0x12345678123456781234567812345678…deadbeef (65 bytes)'
+    )
+  })
+
+  it('normalizes CRLF/CR to LF and strips ANSI/NUL/control chars in sanitizeStack while preserving multiline frames', () => {
+    vi.stubEnv('DRPC_API_KEY', 'secret-stack-key')
+
+    const sanitized = sanitizeStack(
+      'Error: boom \u0000secret-\u001b[31mstack-key\u001b[0m\r\n\u001b[33m    at fn (app.js:1:1)\u001b[0m\r\t\u0007at main (app.js:2:2)\n    at run (app.js:3:3)'
+    )
+
+    expect(sanitized).toBe(
+      'Error: boom [REDACTED]\n    at fn (app.js:1:1)\n\tat main (app.js:2:2)\n    at run (app.js:3:3)'
+    )
   })
 })

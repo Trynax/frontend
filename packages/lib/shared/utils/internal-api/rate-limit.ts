@@ -6,7 +6,7 @@ type RateLimitBucket = {
 export type RateLimiterOptions = {
   windowMs: number
   maxPerIp: number
-  maxGlobal: number
+  maxGlobal?: number
   maxEntries?: number
 }
 
@@ -27,8 +27,13 @@ export function getClientIp(request: Pick<Request, 'headers'>): string {
   const forwardedFor = request.headers.get('x-forwarded-for')
 
   if (forwardedFor) {
-    const firstIp = forwardedFor.split(',')[0]?.trim()
-    if (firstIp) return firstIp
+    const ips = forwardedFor
+      .split(',')
+      .map(entry => entry.trim())
+      .filter(Boolean)
+
+    const rightmostIp = ips[ips.length - 1]
+    if (rightmostIp) return rightmostIp
   }
 
   return 'unknown'
@@ -89,14 +94,16 @@ export function createRateLimiter({
       }
     }
 
-    if (now >= globalBucket.resetAt) {
-      globalBucket = { count: 0, resetAt: now + windowMs }
-    }
+    if (maxGlobal !== undefined) {
+      if (now >= globalBucket.resetAt) {
+        globalBucket = { count: 0, resetAt: now + windowMs }
+      }
 
-    if (globalBucket.count + weight > maxGlobal) {
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((globalBucket.resetAt - now) / 1000)),
+      if (globalBucket.count + weight > maxGlobal) {
+        return {
+          allowed: false,
+          retryAfterSeconds: Math.max(1, Math.ceil((globalBucket.resetAt - now) / 1000)),
+        }
       }
     }
 
@@ -113,7 +120,10 @@ export function createRateLimiter({
       })
     }
 
-    globalBucket.count += weight
+    if (maxGlobal !== undefined) {
+      globalBucket.count += weight
+    }
+
     return { allowed: true }
   }
 

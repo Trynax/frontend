@@ -1,10 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { secondsToMilliseconds } from 'date-fns'
+import { createRateLimiter } from './internal-api/rate-limit'
 import { logServerEvent } from './server-log'
 
 const MAX_IMAGE_URL_LENGTH = 2048
 
+export const IMAGE_PROXY_RATE_LIMIT_PER_IP = 120
+export const IMAGE_PROXY_RATE_LIMIT_GLOBAL = 600
+
 const ALLOWED_IMAGE_HOSTS = new Set(['assets.coingecko.com', 'coin-images.coingecko.com'])
+
+const ALLOWED_IMAGE_PATH_PREFIXES = [
+  '/coins/images/',
+  '/nft_contracts/images/',
+  '/asset_platforms/images/',
+  '/markets/images/',
+]
+
+const imageProxyRateLimiter = createRateLimiter({
+  windowMs: 60_000,
+  maxPerIp: IMAGE_PROXY_RATE_LIMIT_PER_IP,
+  maxGlobal: IMAGE_PROXY_RATE_LIMIT_GLOBAL,
+})
+
+export function resetImageProxyRateLimiterForTests(): void {
+  imageProxyRateLimiter.reset()
+}
+
+function isAllowedImagePath(pathname: string): boolean {
+  return ALLOWED_IMAGE_PATH_PREFIXES.some(
+    prefix => pathname.startsWith(prefix) && pathname.length > prefix.length
+  )
+}
 
 const SUPPORTED_IMAGE_MIME_TYPES = new Set([
   'image/png',
@@ -42,6 +69,9 @@ function hasPathTraversal(rawUrl: string): boolean {
  * Particularly useful for CoinGecko assets that don't have proper CORS headers
  */
 export async function handleImageProxy(request: NextRequest) {
+  const rateLimitResponse = imageProxyRateLimiter.consume(request)
+  if (rateLimitResponse) return rateLimitResponse
+
   const { searchParams } = new URL(request.url)
   const imageUrl = searchParams.get('url')
 
@@ -82,6 +112,10 @@ export async function handleImageProxy(request: NextRequest) {
   // Exact allowlist of permitted CoinGecko image CDN hostnames
   if (!ALLOWED_IMAGE_HOSTS.has(parsedUrl.hostname)) {
     return NextResponse.json({ error: 'Domain not allowed' }, { status: 403 })
+  }
+
+  if (!isAllowedImagePath(parsedUrl.pathname)) {
+    return NextResponse.json({ error: 'Invalid URL path' }, { status: 400 })
   }
 
   parsedUrl.hash = ''

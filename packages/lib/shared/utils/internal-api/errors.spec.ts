@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { NextRequest } from 'next/server'
-import { isAllowedOrigin } from './errors'
+import { isAllowedOrigin, isAllowedOriginUrl } from './errors'
 
 function buildRequest(headersInit?: Record<string, string>) {
   return new NextRequest('https://app.frontier.fi/api/rpc/SEPOLIA', {
@@ -52,5 +52,23 @@ describe('isAllowedOrigin', () => {
 
     expect(isAllowedOrigin(withoutHeaders, allowedOrigins)).toBe(false)
     expect(isAllowedOrigin(invalidHeader, allowedOrigins)).toBe(false)
+  })
+})
+
+describe('isAllowedOriginUrl', () => {
+  const allowedOrigins = ['https://app.frontier.fi', 'http://localhost:3000/']
+
+  it('matches full URLs on an allowed origin and rejects missing, malformed, or foreign URLs', () => {
+    expect(isAllowedOriginUrl('https://app.frontier.fi/swap/ethereum', allowedOrigins)).toBe(true)
+    expect(isAllowedOriginUrl('http://localhost:3000/pools', allowedOrigins)).toBe(true)
+    expect(isAllowedOriginUrl(undefined, allowedOrigins)).toBe(false)
+    expect(isAllowedOriginUrl('', allowedOrigins)).toBe(false)
+    expect(isAllowedOriginUrl('not-a-url', allowedOrigins)).toBe(false)
+
+    expect(isAllowedOriginUrl('https://app.frontier.fi.example.com/swap', allowedOrigins)).toBe(
+      false
+    )
+
+    expect(isAllowedOriginUrl('https://other.example.com/swap', allowedOrigins)).toBe(false)
   })
 })
