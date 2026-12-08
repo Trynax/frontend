@@ -35,6 +35,8 @@ const mockZapState = {
   isUnsupportedWallet: false,
   swapPriceImpact: 0.005 as number | undefined,
   amountInUsd: 1000,
+  bptOutUsd: 989.9 as number | undefined,
+  bptOutValueDelta: -0.0101 as number | undefined,
   isLoadingTokenPrices: false,
 }
 
@@ -226,7 +228,8 @@ vi.mock('./useZap', () => ({
       addAmountsRaw: [parseUnits('500', 6), parseUnits('0.24875', 18)],
       amountInUsd: hasQuote ? mockZapState.amountInUsd : 0,
       bptOutHuman: hasQuote ? '10' : undefined,
-      bptOutUsd: hasQuote ? 1000 : undefined,
+      bptOutUsd: hasQuote ? mockZapState.bptOutUsd : undefined,
+      bptOutValueDelta: hasQuote ? mockZapState.bptOutValueDelta : undefined,
       swapPriceImpact: hasQuote ? mockZapState.swapPriceImpact : undefined,
       isSwapConfirmedBeforeAdd: false,
       isZapComplete: false,
@@ -262,10 +265,12 @@ describe('ZapFormTab price impact gating', () => {
     mockZapState.isUnsupportedWallet = false
     mockZapState.swapPriceImpact = 0.005
     mockZapState.amountInUsd = 1000
+    mockZapState.bptOutUsd = 989.9
+    mockZapState.bptOutValueDelta = -0.0101
     mockZapState.isLoadingTokenPrices = false
   })
 
-  it('allows proceeding without high-impact acceptance when swap loss is low', async () => {
+  it('allows proceeding without high-impact acceptance when swap loss is low and displays LP value % delta', async () => {
     renderZapTab()
     selectUsdcAndEnterAmount('1000')
 
@@ -273,6 +278,7 @@ describe('ZapFormTab price impact gating', () => {
       expect(screen.getByLabelText('Accept pool risks')).toBeInTheDocument()
     })
 
+    expect(screen.getByText('-1.01%')).toBeInTheDocument()
     expect(screen.queryByText(/Acknowledge potential loss to continue/i)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText('Accept pool risks'))

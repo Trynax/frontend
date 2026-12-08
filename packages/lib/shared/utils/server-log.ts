@@ -84,7 +84,7 @@ const KNOWN_ORDERED_KEYS = new Set<string>([...PRIORITY_KEYS, ...TAIL_DIAGNOSTIC
 export type ServerLogLevel = 'error' | 'warn' | 'info' | 'debug'
 
 export type ServerLogSource =
-  'client' | 'graphql-proxy' | 'rpc-proxy' | 'nextjs-server' | 'image-proxy'
+  'client' | 'graphql-proxy' | 'rpc-proxy' | 'kyber-proxy' | 'nextjs-server' | 'image-proxy'
 
 export type ServerLogEvent = {
   level: ServerLogLevel
@@ -126,10 +126,15 @@ export function truncateLongHex(value: string): string {
 
 export function stripServerSecrets(value: string): string {
   const drpcKey = process.env.DRPC_API_KEY
+  const kyberKey = process.env.KYBER_API_KEY
   let sanitized = value.replace(DRPC_PATH_SECRET_REGEX, '$1[REDACTED]')
 
   if (drpcKey && drpcKey.length > 0) {
     sanitized = sanitized.replaceAll(drpcKey, '[REDACTED]')
+  }
+
+  if (kyberKey && kyberKey.length > 0) {
+    sanitized = sanitized.replaceAll(kyberKey, '[REDACTED]')
   }
 
   return sanitized
