@@ -22,18 +22,20 @@ describe('server-log', () => {
     expect(truncateLongHex(calldata)).toBe('0x12345678123456781234567812345678…deadbeef (65 bytes)')
   })
 
-  it('strips DRPC_API_KEY from messages and URLs', () => {
+  it('strips DRPC_API_KEY and KYBER_API_KEY from messages and URLs', () => {
     vi.stubEnv('DRPC_API_KEY', 'super-secret-drpc-key')
+    vi.stubEnv('KYBER_API_KEY', 'super-secret-kyber-key')
 
     const line = formatServerLog({
       level: 'error',
       source: 'rpc-proxy',
       chain: 'SEPOLIA',
       message:
-        'request to https://lb.drpc.live/sepolia/super-secret-drpc-key failed (key=super-secret-drpc-key)',
+        'request to https://lb.drpc.live/sepolia/super-secret-drpc-key failed (key=super-secret-drpc-key, kyber=super-secret-kyber-key)',
     })
 
     expect(line).not.toContain('super-secret-drpc-key')
+    expect(line).not.toContain('super-secret-kyber-key')
     expect(JSON.parse(line).message).toContain('[REDACTED]')
   })
 

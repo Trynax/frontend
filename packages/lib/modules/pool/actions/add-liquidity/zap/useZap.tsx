@@ -22,7 +22,12 @@ import { selectAddLiquidityHandler } from '../handlers/selectAddLiquidityHandler
 import { usePoolStateWithBalancesQuery } from '../queries/usePoolStateWithBalancesQuery'
 import { useZapSteps } from './useZapSteps'
 import { useZapWalletCapability } from './useZapWalletCapability'
-import { calcZapSwapPriceImpact, extractProportionalBalances } from './zap.helpers'
+import {
+  buildStableLegRatioKey,
+  calcZapBptValueDelta,
+  calcZapSwapPriceImpact,
+  extractProportionalBalances,
+} from './zap.helpers'
 import { fetchKyberZapQuote } from './zap.quote'
 import { ZapLegInput, ZapQuote } from './zap.types'
 
@@ -120,9 +125,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
   const [lockedQuote, setLockedQuote] = useState<ZapQuote | undefined>()
   const [isLockedByExecution, setIsLockedByExecution] = useState(false)
 
-  const legRatioKey = legInputs
-    ?.map(leg => `${leg.tokenAddress.toLowerCase()}:${leg.proportionalAmount}`)
-    .join(',')
+  const legRatioKey = legInputs ? buildStableLegRatioKey(legInputs) : undefined
 
   const quoteQuery = useQuery({
     queryKey: [
@@ -153,6 +156,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
         supportsNativeAdd,
         mode: quoteMode,
         executorAddress: quoteMode === 'execute' ? userAddress : undefined,
+        origin: userAddress || undefined,
         deadline: getDefaultDeadlineSeconds(isSafeAccount),
         signal,
       }),
@@ -248,6 +252,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
   const bptUsdPrice = priceFor(pool.address, chain)
   const bptOutUsd = bptOutHuman && bptUsdPrice > 0 ? Number(bptOutHuman) * bptUsdPrice : undefined
   const amountInUsd = Number(formatUnits(amountInRaw, tokenIn?.decimals ?? 18)) * tokenInUsdPrice
+  const bptOutValueDelta = calcZapBptValueDelta(bptOutUsd, amountInUsd)
 
   const swapPriceImpact = useMemo(
     () =>
@@ -269,6 +274,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
     amountInUsd,
     bptOutHuman,
     bptOutUsd,
+    bptOutValueDelta,
     swapPriceImpact,
     isAutoRefreshActive,
     lastQuotedAt,
