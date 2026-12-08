@@ -22,7 +22,11 @@ import { selectAddLiquidityHandler } from '../handlers/selectAddLiquidityHandler
 import { usePoolStateWithBalancesQuery } from '../queries/usePoolStateWithBalancesQuery'
 import { useZapSteps } from './useZapSteps'
 import { useZapWalletCapability } from './useZapWalletCapability'
-import { calcZapSwapPriceImpact, extractProportionalBalances } from './zap.helpers'
+import {
+  buildStableLegRatioKey,
+  calcZapSwapPriceImpact,
+  extractProportionalBalances,
+} from './zap.helpers'
 import { fetchKyberZapQuote } from './zap.quote'
 import { ZapLegInput, ZapQuote } from './zap.types'
 
@@ -120,9 +124,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
   const [lockedQuote, setLockedQuote] = useState<ZapQuote | undefined>()
   const [isLockedByExecution, setIsLockedByExecution] = useState(false)
 
-  const legRatioKey = legInputs
-    ?.map(leg => `${leg.tokenAddress.toLowerCase()}:${leg.proportionalAmount}`)
-    .join(',')
+  const legRatioKey = legInputs ? buildStableLegRatioKey(legInputs) : undefined
 
   const quoteQuery = useQuery({
     queryKey: [
@@ -153,6 +155,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
         supportsNativeAdd,
         mode: quoteMode,
         executorAddress: quoteMode === 'execute' ? userAddress : undefined,
+        origin: userAddress || undefined,
         deadline: getDefaultDeadlineSeconds(isSafeAccount),
         signal,
       }),

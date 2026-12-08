@@ -41,6 +41,10 @@ envs:
     scope: RUN_TIME
     type: SECRET
     value: "${DRPC_API_KEY}"
+  - key: KYBER_API_KEY
+    scope: RUN_TIME
+    type: SECRET
+    value: "${KYBER_API_KEY}"
 
 services:
   - name: web

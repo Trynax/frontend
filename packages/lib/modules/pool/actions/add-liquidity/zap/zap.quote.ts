@@ -11,7 +11,7 @@ import {
   KyberRoute,
 } from './kyber.api'
 import { verifyKyberBuiltRoute } from './kyber.calldata'
-import { computeSplit, slippageToBps, subtractSlippage } from './zap.helpers'
+import { computeSplit, hasZapSplitConverged, slippageToBps, subtractSlippage } from './zap.helpers'
 import { ZapLeg, ZapLegInput, ZapQuote, ZapQuoteMode, ZapTokenIn } from './zap.types'
 
 export type FetchKyberZapQuoteParams = {
@@ -32,6 +32,8 @@ export type FetchKyberZapQuoteParams = {
    * - Phase 2 (ZapHelper): ZapHelper contract address
    */
   executorAddress?: Address
+  /** Connected user wallet address forwarded as KyberSwap `origin` for RFQ liquidity routing */
+  origin?: Address
   deadline: bigint
   signal?: AbortSignal
 }
@@ -54,7 +56,8 @@ function directLeg(leg: ZapLegInput, amountInRaw: bigint): ZapLeg {
 /**
  * Two-pass KyberSwap zap quoting:
  * 1. Estimate split using USD prices (or equal weights when prices are unavailable) and quote routes.
- * 2. Compute effective rates from Pass 1 (capturing fees + price impact), re-split, and re-quote.
+ * 2. Compute effective rates from Pass 1 (capturing fees + price impact). If the refined split
+ *    diverges by more than 0.5% on any leg, re-quote with the updated split; otherwise reuse Pass 1.
  * 3. In 'execute' mode, sequentially build executable calldata for each non-direct leg.
  */
 export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Promise<ZapQuote> {
@@ -67,6 +70,7 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
     supportsNativeAdd,
     mode,
     executorAddress,
+    origin,
     deadline,
     signal,
   } = params
@@ -108,6 +112,7 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
         tokenIn: kyberTokenIn,
         tokenOut: leg.tokenAddress,
         amountIn: legAmountIn,
+        origin,
         signal,
       })
 
@@ -161,13 +166,17 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
     return amountIn > 0 ? amountOut / amountIn : estimatedRates[i]!
   })
 
-  const split = computeSplit(
+  const refinedSplit = computeSplit(
     amountInRaw,
     legs.map((leg, i) => ({ proportionalAmount: leg.proportionalAmount, rate: effectiveRates[i]! }))
   )
 
-  const quotes = await quoteAll(split)
-  assertRoutesFound(quotes)
+  // Skip Pass 2 when Pass 1 effective rates already converged within 0.5% on every leg.
+  // Keep `firstSplit` paired with `firstQuotes` so `routeSummary.amountIn` matches calldata checks.
+  const canReuseFirstPass = hasZapSplitConverged(firstSplit, refinedSplit)
+  const split = canReuseFirstPass ? firstSplit : refinedSplit
+  const quotes = canReuseFirstPass ? firstQuotes : await quoteAll(split)
+  if (!canReuseFirstPass) assertRoutesFound(quotes)
 
   // Every non-direct leg must target the same allowlisted KyberSwap router
   const nonDirectRouters = quotes
@@ -201,6 +210,7 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
         account: executorAddress,
         slippageBps,
         deadline,
+        origin,
         signal,
       })
 

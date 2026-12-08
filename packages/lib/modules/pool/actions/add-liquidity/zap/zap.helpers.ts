@@ -13,6 +13,8 @@ import { Address, erc20Abi, formatUnits, Log, parseEventLogs } from 'viem'
 import { ZapLeg } from './zap.types'
 
 const WEIGHT_SCALE = 10n ** 18n
+const LEG_RATIO_BUCKET_LOG_BASE = Math.log(1.001) // ~0.1% (10 bps) relative ratio buckets
+const DEFAULT_SPLIT_CONVERGENCE_BPS = 50n // 0.5% tolerance to skip redundant Pass 2 re-quotes
 
 function getUnderlyingToken(
   token: PoolTokenWithBalance | PoolTokenWithUnderlyingBalance
@@ -108,6 +110,59 @@ export function computeSplit(
   split[lastIndex] = split[lastIndex]! + (amountInRaw - allocated)
 
   return split
+}
+
+/**
+ * Builds a scale-invariant query key for pool token ratios quantized into ~0.1% (10 bps)
+ * logarithmic buckets relative to the first positive leg balance.
+ * Prevents dust balance drifts (e.g. 0.000004 yield ticks) or uniform TVL scaling from
+ * invalidating React Query keys and triggering unnecessary KyberSwap re-quotes.
+ */
+export function buildStableLegRatioKey(
+  legs: { tokenAddress: string; proportionalAmount: number }[]
+): string {
+  const anchor = legs.find(
+    leg => leg.proportionalAmount > 0 && Number.isFinite(leg.proportionalAmount)
+  )?.proportionalAmount
+
+  return legs
+    .map(leg => {
+      const address = leg.tokenAddress.toLowerCase()
+
+      if (!anchor || !(leg.proportionalAmount > 0) || !Number.isFinite(leg.proportionalAmount)) {
+        return `${address}:0`
+      }
+
+      const bucket = Math.round(
+        Math.log(leg.proportionalAmount / anchor) / LEG_RATIO_BUCKET_LOG_BASE
+      )
+
+      return `${address}:${Object.is(bucket, -0) ? 0 : bucket}`
+    })
+    .join(',')
+}
+
+/**
+ * Returns true when every leg in `secondSplit` stays within `toleranceBps` (default 50 bps = 0.5%)
+ * of `firstSplit`, allowing Pass 2 quoting to be skipped safely without stale split distortion.
+ */
+export function hasZapSplitConverged(
+  firstSplit: bigint[],
+  secondSplit: bigint[],
+  toleranceBps = DEFAULT_SPLIT_CONVERGENCE_BPS
+): boolean {
+  if (firstSplit.length !== secondSplit.length || firstSplit.length === 0) return false
+
+  return firstSplit.every((firstAmount, i) => {
+    const secondAmount = secondSplit[i]!
+    if (firstAmount === secondAmount) return true
+    if (firstAmount <= 0n || secondAmount <= 0n) return false
+
+    const diff =
+      firstAmount > secondAmount ? firstAmount - secondAmount : secondAmount - firstAmount
+
+    return diff * 10_000n <= firstAmount * toleranceBps
+  })
 }
 
 export function slippageToBps(slippagePercent: string | number): bigint {
