@@ -23,7 +23,12 @@ export function PoolTokensStep() {
   const isFormStateValid = formState.isValid
   const isValidTokenWeights = validatePoolTokens.isValidTokenWeights(poolType, poolTokens)
   const isValidTokens = validatePoolTokens.isValidTokens(poolTokens)
-  const isDisabled = !isValidTokenWeights || !isFormStateValid || !isValidTokens
+
+  const hasValidRateProviders =
+    isCowPool(poolType) || validatePoolTokens.hasValidRateProviders(poolTokens)
+
+  const isDisabled =
+    !isValidTokenWeights || !isFormStateValid || !isValidTokens || !hasValidRateProviders
 
   return (
     <Box style={{ width: '100%' }}>

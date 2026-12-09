@@ -20,6 +20,10 @@ export const validatePoolTokens = {
     return poolTokens.every(token => token.address)
   },
 
+  hasValidRateProviders: (poolTokens: PoolCreationToken[]) => {
+    return poolTokens.every(token => Boolean(token.rateProvider))
+  },
+
   maxTokens: (poolType: SupportedPoolTypes) => {
     return POOL_TYPES[poolType].maxTokens
   },

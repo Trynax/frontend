@@ -1,6 +1,9 @@
 import { buildPoolListMswHandler } from './handlers/PoolList.handlers'
-import { buildTokenPricesMswHandler } from './handlers/Tokens.handlers'
-import { buildTokenListMswHandler } from './handlers/Tokens.handlers'
+import {
+  buildTokenListMswHandler,
+  buildTokenPricesMswHandler,
+  buildTokenRateProvidersMswHandler,
+} from './handlers/Tokens.handlers'
 import { buildPoolMswHandler } from './handlers/Pool.handlers'
 import { buildAppGlobalDataMswHandler } from './handlers/AppGlobalData.handlers'
 import { defaultPostMswHandlers } from './handlers/rest-handlers'
@@ -13,6 +16,7 @@ export const getDefaultMswHandlers = () => [
   buildPoolListMswHandler(),
   buildTokenListMswHandler(),
   buildTokenPricesMswHandler(),
+  buildTokenRateProvidersMswHandler(),
   buildPoolMswHandler(),
   buildAppGlobalDataMswHandler(),
 ]

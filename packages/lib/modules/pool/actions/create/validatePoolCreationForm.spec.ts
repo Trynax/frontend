@@ -19,6 +19,21 @@ const mockToken = (overrides: Partial<PoolCreationToken> = {}): PoolCreationToke
 
 describe('validatePoolCreationForm', () => {
   describe('validatePoolTokens', () => {
+    describe('hasValidRateProviders', () => {
+      it('returns false when any token has an unselected empty rateProvider and true otherwise', () => {
+        expect(
+          validatePoolTokens.hasValidRateProviders([
+            mockToken(),
+            mockToken({ rateProvider: '0x1111111111111111111111111111111111111111' }),
+          ])
+        ).toBe(true)
+
+        expect(
+          validatePoolTokens.hasValidRateProviders([mockToken({ rateProvider: '' }), mockToken()])
+        ).toBe(false)
+      })
+    })
+
     describe('isAtMaxTokens', () => {
       it('checks if token count has reached the pool type limit', () => {
         expect(

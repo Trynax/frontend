@@ -1,8 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Text, HStack, VStack, RadioGroup, Stack, Radio, Link, Box } from '@chakra-ui/react'
 import { FormSubsection } from '@repo/lib/shared/components/inputs/FormSubsection'
 import { InputWithError } from '@repo/lib/shared/components/inputs/InputWithError'
-import { RATE_PROVIDER_RADIO_OPTIONS, RateProviderOption } from '../../constants'
+import { RateProviderOption } from '../../constants'
 import { PoolCreationForm } from '../../types'
 import { usePoolCreationForm } from '../../PoolCreationFormProvider'
 import { Address, parseAbi, zeroAddress } from 'viem'
@@ -15,20 +15,25 @@ import { InfoIconPopover } from '../../InfoIconPopover'
 import { usePublicClient } from 'wagmi'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { GqlPriceRateProviderData } from '@repo/lib/shared/services/api/graphql-derived-types'
 import { ArrowUpRight } from 'lucide-react'
-import { isMarketRateProvider } from '@repo/lib/modules/tokens/token.helpers'
+import {
+  isMarketRateProvider,
+  isMarketRateProviderData,
+} from '@repo/lib/modules/tokens/token.helpers'
 import { getDefaultPaysYieldFees } from '../../helpers'
 
 interface ConfigureTokenRateProviderProps {
   tokenIndex: number
-  verifiedRateProviderAddress: string | undefined
+  verifiedRateProviders: GqlPriceRateProviderData[]
 }
 
 export function ConfigureTokenRateProvider({
   tokenIndex,
-  verifiedRateProviderAddress,
+  verifiedRateProviders,
 }: ConfigureTokenRateProviderProps) {
   const { updatePoolToken, poolCreationForm } = usePoolCreationForm()
+  const [isCustomSelected, setIsCustomSelected] = useState(false)
 
   const [poolTokens, network] = useWatch({
     control: poolCreationForm.control,
@@ -38,7 +43,26 @@ export function ConfigureTokenRateProvider({
   const formState = useFormState({ control: poolCreationForm.control })
 
   const token = poolTokens?.[tokenIndex]
-  const defaultPaysYieldFees = token ? getDefaultPaysYieldFees(token) : false
+  const currentRateProvider = token?.rateProvider ?? ''
+
+  const matchedVerifiedProvider = currentRateProvider
+    ? verifiedRateProviders.find(
+        provider => provider.address.toLowerCase() === currentRateProvider.toLowerCase()
+      )
+    : undefined
+
+  const tokenForYieldDefault =
+    token && matchedVerifiedProvider && token.data
+      ? { ...token, data: { ...token.data, priceRateProviderData: matchedVerifiedProvider } }
+      : token
+
+  const defaultPaysYieldFees = tokenForYieldDefault
+    ? getDefaultPaysYieldFees(tokenForYieldDefault)
+    : false
+
+  useEffect(() => {
+    setIsCustomSelected(false)
+  }, [token?.address])
 
   useEffect(() => {
     if (isDev || !token?.address) return
@@ -51,36 +75,64 @@ export function ConfigureTokenRateProvider({
   // Early return if token doesn't exist or has no address
   if (!token || !token.address) return null
 
-  const { rateProvider: currentRateProvider, paysYieldFees } = token
+  const { paysYieldFees } = token
 
-  let rateProviderRadioValue = RateProviderOption.Null
+  let rateProviderRadioValue = ''
 
-  if (currentRateProvider === verifiedRateProviderAddress) {
-    rateProviderRadioValue = RateProviderOption.Verified
-  }
-
-  if (currentRateProvider !== zeroAddress && currentRateProvider !== verifiedRateProviderAddress) {
+  if (isCustomSelected) {
+    rateProviderRadioValue = RateProviderOption.Custom
+  } else if (currentRateProvider === zeroAddress) {
+    rateProviderRadioValue = RateProviderOption.Null
+  } else if (matchedVerifiedProvider) {
+    rateProviderRadioValue = matchedVerifiedProvider.address.toLowerCase()
+  } else if (currentRateProvider !== '') {
     rateProviderRadioValue = RateProviderOption.Custom
   }
 
-  const handleRateProviderOptionChange = (value: RateProviderOption) => {
+  const handleRateProviderOptionChange = (value: string) => {
     let rateProvider: Address | '' = zeroAddress
-    let paysYieldFees = false
+    let nextPaysYieldFees = false
+    let nextPriceRateProviderData: GqlPriceRateProviderData | null | undefined
 
-    if (value === RateProviderOption.Verified) {
-      rateProvider = verifiedRateProviderAddress as Address
-      paysYieldFees = !isMarketRateProvider(poolTokens[tokenIndex]?.data)
+    if (value === RateProviderOption.Null) {
+      setIsCustomSelected(false)
+      rateProvider = zeroAddress
+      nextPaysYieldFees = false
+      nextPriceRateProviderData = null
     } else if (value === RateProviderOption.Custom) {
+      setIsCustomSelected(true)
       rateProvider = '' // to be updated by user input
+      nextPaysYieldFees = false
+      nextPriceRateProviderData = null
+    } else {
+      const selectedProvider = verifiedRateProviders.find(
+        provider => provider.address.toLowerCase() === value.toLowerCase()
+      )
+
+      if (selectedProvider) {
+        setIsCustomSelected(false)
+        rateProvider = selectedProvider.address as Address
+        nextPaysYieldFees = !isMarketRateProviderData(selectedProvider)
+        nextPriceRateProviderData = selectedProvider
+      }
     }
 
-    const updatedTokens = poolCreationForm
-      .getValues('poolTokens')
-      .map((poolToken, idx) =>
-        idx === tokenIndex
-          ? { ...poolToken, rateProvider, paysYieldFees, amount: '' }
-          : { ...poolToken, amount: '' }
-      )
+    const updatedTokens = poolCreationForm.getValues('poolTokens').map((poolToken, idx) => {
+      if (idx !== tokenIndex) return { ...poolToken, amount: '' }
+
+      const updatedData =
+        poolToken.data && nextPriceRateProviderData !== undefined
+          ? { ...poolToken.data, priceRateProviderData: nextPriceRateProviderData }
+          : poolToken.data
+
+      return {
+        ...poolToken,
+        rateProvider,
+        paysYieldFees: nextPaysYieldFees,
+        data: updatedData,
+        amount: '',
+      }
+    })
 
     poolCreationForm.setValue('poolTokens', updatedTokens)
 
@@ -92,41 +144,67 @@ export function ConfigureTokenRateProvider({
   }
 
   const isCustomRateProvider = rateProviderRadioValue === RateProviderOption.Custom
-  const isVerifiedRateProvider = rateProviderRadioValue === RateProviderOption.Verified
+  const isVerifiedRateProvider = Boolean(matchedVerifiedProvider) && !isCustomRateProvider
   const showYieldFeesToggle = isDev && (isCustomRateProvider || isVerifiedRateProvider)
+  const hasMultipleVerifiedProviders = verifiedRateProviders.length > 1
 
-  const adjustedRateProviderOptions = RATE_PROVIDER_RADIO_OPTIONS.filter(
-    option => option.value !== RateProviderOption.Verified || verifiedRateProviderAddress
-  )
+  const hasSingleMarketRateProvider =
+    verifiedRateProviders.length === 1 && isMarketRateProviderData(verifiedRateProviders[0])
+
+  const needsRateProviderSelection = verifiedRateProviders.length > 0 && !rateProviderRadioValue
+
+  const selectionWarningMessage = hasMultipleVerifiedProviders
+    ? 'Multiple verified rate providers exist for this token (which may report in different units). Choose the one that matches your pool pair, or select No rate provider / Custom.'
+    : hasSingleMarketRateProvider
+      ? 'This verified rate provider is a market-rate oracle (reporting market price in another unit such as USD). Select it only if your pool is priced in that unit, or choose No rate provider / Custom.'
+      : 'Select a rate provider option for this token.'
 
   return (
     <FormSubsection marginLeft={{ base: 2, sm: 4, md: 5 }}>
-      <VStack align="start" w="full">
+      <VStack align="start" spacing="sm" w="full">
         <HStack spacing="xs">
           <Text fontWeight="bold">Rate Provider</Text>
           <InfoIconPopover message="Tokens that accrue yield over time should use a rate provider" />
         </HStack>
+        {needsRateProviderSelection && (
+          <BalAlert content={selectionWarningMessage} status="warning" />
+        )}
         <RadioGroup onChange={handleRateProviderOptionChange} value={rateProviderRadioValue}>
           <Stack spacing={3}>
-            {adjustedRateProviderOptions.map(({ label, value }) => (
-              <Stack
-                direction={{ base: 'column', md: 'row' }}
-                key={value}
-                spacing={{ base: 1, md: 'xs' }}
-              >
-                <Radio size="lg" value={value}>
-                  <Text>{label}</Text>
-                </Radio>
-                {value === RateProviderOption.Verified && (
+            <Stack direction={{ base: 'column', md: 'row' }} spacing={{ base: 1, md: 'xs' }}>
+              <Radio size="lg" value={RateProviderOption.Null}>
+                <Text>No rate provider</Text>
+              </Radio>
+            </Stack>
+            {verifiedRateProviders.map(provider => {
+              const marketRateTag = isMarketRateProviderData(provider) ? ' (market rate)' : ''
+
+              const label = hasMultipleVerifiedProviders
+                ? `${provider.name || 'Verified rate provider'}${marketRateTag}`
+                : provider.name
+                  ? `Add verified rate provider (${provider.name})${marketRateTag}:`
+                  : `Add the verified rate provider for this token${marketRateTag}:`
+
+              return (
+                <Stack
+                  direction={{ base: 'column', md: 'row' }}
+                  key={provider.address.toLowerCase()}
+                  spacing={{ base: 1, md: 'xs' }}
+                >
+                  <Radio size="lg" value={provider.address.toLowerCase()}>
+                    <Text>{label}</Text>
+                  </Radio>
                   <Box pl={{ base: 7, md: 0 }}>
-                    <BlockExplorerLink
-                      address={verifiedRateProviderAddress as Address}
-                      chain={network}
-                    />
+                    <BlockExplorerLink address={provider.address as Address} chain={network} />
                   </Box>
-                )}
-              </Stack>
-            ))}
+                </Stack>
+              )
+            })}
+            <Stack direction={{ base: 'column', md: 'row' }} spacing={{ base: 1, md: 'xs' }}>
+              <Radio size="lg" value={RateProviderOption.Custom}>
+                <Text>Add custom rate provider</Text>
+              </Radio>
+            </Stack>
           </Stack>
         </RadioGroup>
       </VStack>
@@ -143,7 +221,11 @@ export function ConfigureTokenRateProvider({
       )}
       {showYieldFeesToggle && (
         <ShareYieldFeesCheckbox
-          isMarketRateProvider={isMarketRateProvider(token.data)}
+          isMarketRateProvider={
+            matchedVerifiedProvider
+              ? isMarketRateProviderData(matchedVerifiedProvider)
+              : isMarketRateProvider(token.data)
+          }
           paysYieldFees={paysYieldFees}
           tokenIndex={tokenIndex}
         />

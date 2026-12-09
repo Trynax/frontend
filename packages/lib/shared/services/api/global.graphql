@@ -43,3 +43,17 @@ query GetTokenPrices($chains: [GqlChain!]!) {
     updatedAt
   }
 }
+
+query GetTokenRateProviders($chains: [GqlChain!]!) {
+  tokenRateProviders: tokenGetRateProviders(chains: $chains) {
+    chain
+    tokenAddress
+    priceRateProviderData {
+      address
+      reviewed
+      name
+      summary
+      warnings
+    }
+  }
+}
