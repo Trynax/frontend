@@ -24,6 +24,7 @@ query GetTokens($chains: [GqlChain!]!) {
     tradable
     isErc4626
     isBufferAllowed
+    underlyingTokenAddress
     coingeckoId
     priceRateProviderData {
       address

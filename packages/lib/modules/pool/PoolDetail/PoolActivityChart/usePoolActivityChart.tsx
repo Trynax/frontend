@@ -23,6 +23,9 @@ import {
   getBlockExplorerTxUrl,
 } from '@repo/lib/shared/utils/blockExplorer'
 import { escapeHtml, toSafeHttpsOrRelativeUrl } from '@repo/lib/shared/utils/strings'
+import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
+import { resolveTokenLogoUri } from '@repo/lib/modules/tokens/token.helpers'
+import type { ApiToken } from '@repo/lib/modules/tokens/token.types'
 
 const getDefaultPoolActivityChartOptions = (
   theme: any, // TODO: type this
@@ -35,7 +38,8 @@ const getDefaultPoolActivityChartOptions = (
   maxDate: number,
   maxYAxisValue: number,
   sortedPoolEvents: PoolActivityEl[],
-  isLoading: boolean
+  isLoading: boolean,
+  getToken: (address: string, chain: AppChain | number) => ApiToken | undefined
 ): echarts.EChartsCoreOption => {
   const toolTipTheme = {
     heading: 'font-weight: bold; color: #E5D3BE',
@@ -154,7 +158,9 @@ const getDefaultPoolActivityChartOptions = (
               ${
                 tokens
                   ?.map(token => {
-                    const logoSrc = toSafeHttpsOrRelativeUrl(token.token?.logoURI)
+                    const logoSrc = toSafeHttpsOrRelativeUrl(
+                      resolveTokenLogoUri(token.token, getToken, chain)
+                    )
 
                     const amountLabel = escapeHtml(
                       Number(Number(token.amount).toFixed(2)).toLocaleString()
@@ -280,6 +286,8 @@ export function usePoolActivityChart() {
   const { sortedPoolEvents, minDate, maxDate, maxYAxisValue, isExpanded, isLoading } =
     usePoolActivity()
 
+  const { getToken } = useTokens()
+
   const _chain = getChainSlug(chain as ChainSlug)
   const chartHeight = isExpanded ? 400 : 90
 
@@ -295,7 +303,8 @@ export function usePoolActivityChart() {
       maxDate,
       maxYAxisValue,
       sortedPoolEvents,
-      isLoading
+      isLoading,
+      getToken
     ),
     eChartsRef,
     chartHeight,

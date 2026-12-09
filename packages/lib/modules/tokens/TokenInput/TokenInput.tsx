@@ -76,7 +76,13 @@ export function TokenInputSelector({
         <HStack spacing="sm">
           {tokenConfig.showIcon && (
             <Box>
-              <TokenIcon alt={tokenConfig.label} logoURI={token?.logoURI} size={22} />
+              <TokenIcon
+                address={token?.address}
+                alt={tokenConfig.label}
+                chain={token?.chain}
+                logoURI={token?.logoURI}
+                size={22}
+              />
             </Box>
           )}
           {tokenConfig.label && (

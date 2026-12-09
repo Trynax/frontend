@@ -2,10 +2,11 @@ import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import {
   getLeafTokens,
   isWrappedNativeAsset,
+  resolveTokenLogoUri,
   swapNativeWithWrapped,
   swapWrappedWithNative,
 } from './token.helpers'
-import { HumanTokenAmountWithSymbol } from './token.types'
+import { ApiToken, HumanTokenAmountWithSymbol } from './token.types'
 import { ethAddress, wETHAddress } from '@repo/lib/debug-helpers'
 import { InputAmount } from '@frontier-fi/sdk'
 import { v3SepoliaNestedBoostedMock } from '../pool/__mocks__/api-mocks/v3SepoliaNestedBoostedMock'
@@ -78,5 +79,59 @@ describe('When adding nested liquidity for a weighted pool', () => {
         symbol: 'WETH',
       },
     ])
+  })
+})
+
+describe('resolveTokenLogoUri', () => {
+  const underlying = {
+    address: '0x754704bc059f8c67012fed69bc8a327a5aafb603',
+    logoURI: 'https://assets.coingecko.com/coins/images/6319/large/usdc.png',
+    isErc4626: false,
+    underlyingTokenAddress: null,
+  } as ApiToken
+
+  const getToken = (address: string) =>
+    address.toLowerCase() === underlying.address ? underlying : undefined
+
+  test('returns explicit logoURI when present', () => {
+    expect(
+      resolveTokenLogoUri(
+        {
+          logoURI: 'https://example.com/custom.png',
+          isErc4626: true,
+          underlyingTokenAddress: underlying.address,
+        },
+        getToken,
+        GqlChainValues.Monad
+      )
+    ).toBe('https://example.com/custom.png')
+  })
+
+  test('falls back to underlying token logoURI for ERC4626 tokens without a logoURI', () => {
+    expect(
+      resolveTokenLogoUri(
+        {
+          logoURI: null,
+          isErc4626: true,
+          underlyingTokenAddress: underlying.address,
+        },
+        getToken,
+        GqlChainValues.Monad
+      )
+    ).toBe(underlying.logoURI)
+  })
+
+  test('returns undefined for non-ERC4626 tokens without a logoURI', () => {
+    expect(
+      resolveTokenLogoUri(
+        {
+          logoURI: null,
+          isErc4626: false,
+          underlyingTokenAddress: underlying.address,
+        },
+        getToken,
+        GqlChainValues.Monad
+      )
+    ).toBeUndefined()
   })
 })

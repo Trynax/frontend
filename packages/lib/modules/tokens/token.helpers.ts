@@ -18,6 +18,21 @@ export function isNativeAsset(token: TokenBase | string, chain: AppChain | Suppo
   return nativeAssetFilter(chain)(token)
 }
 
+export function resolveTokenLogoUri<TChain extends AppChain | number>(
+  token: Pick<ApiToken, 'logoURI' | 'isErc4626' | 'underlyingTokenAddress'> | undefined,
+  getToken: (address: string, chain: TChain) => ApiToken | undefined,
+  chain: TChain
+): string | undefined {
+  if (!token) return undefined
+  if (token.logoURI) return token.logoURI
+
+  if (token.isErc4626 && token.underlyingTokenAddress) {
+    return getToken(token.underlyingTokenAddress, chain)?.logoURI ?? undefined
+  }
+
+  return undefined
+}
+
 export function isWrappedNativeAsset(
   token: TokenBase | string,
   chain: AppChain | SupportedChainId
