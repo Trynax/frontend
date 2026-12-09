@@ -88,17 +88,18 @@ export function ChoosePoolTokens() {
     let paysYieldFees = false
     let enrichedTokenData: ApiOrCustomToken = tokenMetadata
 
-    if (verifiedProviders.length === 1) {
+    if (verifiedProviders.length === 1 && !isMarketRateProviderData(verifiedProviders[0])) {
       const verifiedProvider = verifiedProviders[0]!
       rateProvider = verifiedProvider.address as Address
-      paysYieldFees = !isMarketRateProviderData(verifiedProvider)
+      paysYieldFees = true
 
       enrichedTokenData = {
         ...tokenMetadata,
         priceRateProviderData: verifiedProvider,
       }
-    } else if (verifiedProviders.length > 1) {
-      // Multiple verified providers (often in different units): force explicit selection.
+    } else if (verifiedProviders.length > 0) {
+      // Multiple verified providers or a market-rate oracle (reports in another unit such as USD):
+      // require explicit selection so the pool is not mispriced from block one.
       rateProvider = ''
       paysYieldFees = false
 

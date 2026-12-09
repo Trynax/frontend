@@ -147,7 +147,17 @@ export function ConfigureTokenRateProvider({
   const isVerifiedRateProvider = Boolean(matchedVerifiedProvider) && !isCustomRateProvider
   const showYieldFeesToggle = isDev && (isCustomRateProvider || isVerifiedRateProvider)
   const hasMultipleVerifiedProviders = verifiedRateProviders.length > 1
-  const needsRateProviderSelection = hasMultipleVerifiedProviders && !rateProviderRadioValue
+
+  const hasSingleMarketRateProvider =
+    verifiedRateProviders.length === 1 && isMarketRateProviderData(verifiedRateProviders[0])
+
+  const needsRateProviderSelection = verifiedRateProviders.length > 0 && !rateProviderRadioValue
+
+  const selectionWarningMessage = hasMultipleVerifiedProviders
+    ? 'Multiple verified rate providers exist for this token (which may report in different units). Choose the one that matches your pool pair, or select No rate provider / Custom.'
+    : hasSingleMarketRateProvider
+      ? 'This verified rate provider is a market-rate oracle (reporting market price in another unit such as USD). Select it only if your pool is priced in that unit, or choose No rate provider / Custom.'
+      : 'Select a rate provider option for this token.'
 
   return (
     <FormSubsection marginLeft={{ base: 2, sm: 4, md: 5 }}>
@@ -157,10 +167,7 @@ export function ConfigureTokenRateProvider({
           <InfoIconPopover message="Tokens that accrue yield over time should use a rate provider" />
         </HStack>
         {needsRateProviderSelection && (
-          <BalAlert
-            content="Multiple verified rate providers exist for this token (which may report in different units). Choose the one that matches your pool pair, or select No rate provider / Custom."
-            status="warning"
-          />
+          <BalAlert content={selectionWarningMessage} status="warning" />
         )}
         <RadioGroup onChange={handleRateProviderOptionChange} value={rateProviderRadioValue}>
           <Stack spacing={3}>
@@ -170,11 +177,13 @@ export function ConfigureTokenRateProvider({
               </Radio>
             </Stack>
             {verifiedRateProviders.map(provider => {
+              const marketRateTag = isMarketRateProviderData(provider) ? ' (market rate)' : ''
+
               const label = hasMultipleVerifiedProviders
-                ? provider.name || 'Verified rate provider'
+                ? `${provider.name || 'Verified rate provider'}${marketRateTag}`
                 : provider.name
-                  ? `Add verified rate provider (${provider.name}):`
-                  : 'Add the verified rate provider for this token:'
+                  ? `Add verified rate provider (${provider.name})${marketRateTag}:`
+                  : `Add the verified rate provider for this token${marketRateTag}:`
 
               return (
                 <Stack

@@ -205,7 +205,11 @@ describe('ConfigureTokenRateProvider yield sharing gating', () => {
     expect(screen.queryByText(/Rate Provider address/)).not.toBeInTheDocument()
 
     const firstOption = screen.getByLabelText('Verified Yield') as HTMLInputElement
-    const secondOption = screen.getByLabelText('Market Unit Provider') as HTMLInputElement
+
+    const secondOption = screen.getByLabelText(
+      'Market Unit Provider (market rate)'
+    ) as HTMLInputElement
+
     const noProviderOption = screen.getByLabelText('No rate provider') as HTMLInputElement
     const customOption = screen.getByLabelText('Add custom rate provider') as HTMLInputElement
 
@@ -238,5 +242,46 @@ describe('ConfigureTokenRateProvider yield sharing gating', () => {
     fireEvent.click(customOption)
     expect(await screen.findByText(/Rate Provider address/)).toBeInTheDocument()
     expect(getToken0()?.rateProvider).toBe('')
+  })
+
+  test('prompts for explicit selection when a single verified provider is a market-rate oracle', async () => {
+    const { getToken0 } = renderRateProvider(
+      true,
+      {
+        rateProvider: '',
+        paysYieldFees: false,
+        data: { ...mockTokenData, priceRateProviderData: null },
+      },
+      [mockSecondVerifiedProviderData]
+    )
+
+    expect(screen.getByText(/market-rate oracle/)).toBeInTheDocument()
+    expect(screen.queryByText(/Rate Provider address/)).not.toBeInTheDocument()
+
+    const marketOption = screen.getByLabelText(
+      'Add verified rate provider (Market Unit Provider) (market rate):'
+    ) as HTMLInputElement
+
+    const noProviderOption = screen.getByLabelText('No rate provider') as HTMLInputElement
+
+    expect(marketOption.checked).toBe(false)
+    expect(noProviderOption.checked).toBe(false)
+
+    fireEvent.click(noProviderOption)
+
+    await waitFor(() => {
+      expect(getToken0()?.rateProvider).toBe(zeroAddress)
+      expect(getToken0()?.paysYieldFees).toBe(false)
+    })
+
+    expect(screen.queryByText(/market-rate oracle/)).not.toBeInTheDocument()
+
+    fireEvent.click(marketOption)
+
+    await waitFor(() => {
+      expect(getToken0()?.rateProvider).toBe(secondVerifiedRateProvider)
+      expect(getToken0()?.paysYieldFees).toBe(false)
+      expect(getToken0()?.data?.priceRateProviderData?.address).toBe(secondVerifiedRateProvider)
+    })
   })
 })
