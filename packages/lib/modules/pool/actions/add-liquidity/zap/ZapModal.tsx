@@ -23,7 +23,7 @@ import { ProtocolVersion } from '@repo/lib/modules/pool/pool.types'
 import { usePriceImpact } from '@repo/lib/modules/price-impact/PriceImpactProvider'
 import { getPriceImpactColor } from '@repo/lib/modules/price-impact/price-impact.utils'
 import { TokenIcon } from '@repo/lib/modules/tokens/TokenIcon'
-import { ApiToken } from '@repo/lib/modules/tokens/token.types'
+import { ApiOrCustomToken } from '@repo/lib/modules/tokens/token.types'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { useAddLiquidityReceipt } from '@repo/lib/modules/transactions/transaction-steps/receipts/receipt.hooks'
@@ -58,7 +58,7 @@ type Props = {
   isOpen: boolean
   onClose: () => void
   finalFocusRef?: RefObject<HTMLElement | null>
-  tokenIn?: ApiToken
+  tokenIn?: ApiOrCustomToken
   humanAmountIn: string
   zap: UseZapResponse
 }
@@ -249,6 +249,7 @@ export function ZapModal({
                         address={tokenIn.address}
                         alt={tokenIn.symbol}
                         chain={chain}
+                        logoURI={tokenIn.logoURI}
                         size={24}
                       />
                       <Text fontWeight="bold">

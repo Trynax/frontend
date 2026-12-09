@@ -1,24 +1,26 @@
 import { getNetworkConfig } from '@repo/lib/config/app.config'
-import type { GqlToken } from '@repo/lib/shared/services/api/graphql-derived-types'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
 import { HStack, Tag, Text, Wrap, WrapItem } from '@chakra-ui/react'
 import { useTokens } from '../TokensProvider'
 import { useMemo } from 'react'
 import { TokenIcon } from '../TokenIcon'
 import { nativeAssetFilter } from '../token.helpers'
+import { ApiOrCustomToken } from '../token.types'
 import { Address } from 'viem'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 
 type Props = {
   chain: GqlChain
+  tokens?: ApiOrCustomToken[]
   currentToken?: Address
   excludeNativeAsset?: boolean
-  onTokenSelect: (token: GqlToken) => void
+  onTokenSelect: (token: ApiOrCustomToken) => void
   excludedTokens?: Address[]
 }
 
 export function TokenSelectPopular({
   chain,
+  tokens: availableTokens,
   currentToken,
   excludeNativeAsset,
   onTokenSelect,
@@ -31,15 +33,21 @@ export function TokenSelectPopular({
   const { getToken } = useTokens()
 
   const tokens = useMemo(() => {
-    const tokens = Object.keys(popularTokens || {})
+    const resolved = Object.keys(popularTokens || {})
       .slice(0, 7)
-      ?.map(token => getToken(token, chain))
-      .filter(Boolean) as GqlToken[]
+      .map(
+        address =>
+          getToken(address, chain) ??
+          availableTokens?.find(token => isSameAddress(token.address, address))
+      )
+      .filter((token): token is ApiOrCustomToken => Boolean(token))
 
-    return excludeNativeAsset ? tokens.filter(token => !nativeAssetFilter(chain)(token)) : tokens
-  }, [popularTokens, excludeNativeAsset, chain, getToken])
+    return excludeNativeAsset
+      ? resolved.filter(token => !nativeAssetFilter(chain)(token))
+      : resolved
+  }, [popularTokens, excludeNativeAsset, chain, getToken, availableTokens])
 
-  const isExcludedToken = (token: GqlToken) =>
+  const isExcludedToken = (token: ApiOrCustomToken) =>
     (currentToken && isSameAddress(token.address, currentToken)) ||
     excludedTokens.includes(token.address as Address)
 
@@ -60,7 +68,13 @@ export function TokenSelectPopular({
             transition="all 0.2s var(--ease-out-cubic)"
           >
             <HStack>
-              <TokenIcon address={token.address} alt={token.symbol} chain={chain} size={20} />
+              <TokenIcon
+                address={token.address}
+                alt={token.symbol}
+                chain={chain}
+                logoURI={token.logoURI}
+                size={20}
+              />
               <Text fontSize="sm">{token.symbol}</Text>
             </HStack>
           </Tag>

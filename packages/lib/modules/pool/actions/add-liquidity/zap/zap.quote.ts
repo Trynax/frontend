@@ -233,6 +233,11 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
         }
       }
 
+      const parsedAmountInUsd = Number(route.routeSummary.amountInUsd)
+
+      const amountInUsd =
+        Number.isFinite(parsedAmountInUsd) && parsedAmountInUsd > 0 ? parsedAmountInUsd : undefined
+
       return {
         tokenAddress: leg.tokenAddress,
         symbol: leg.symbol,
@@ -240,6 +245,7 @@ export async function fetchKyberZapQuote(params: FetchKyberZapQuoteParams): Prom
         proportionalAmount: leg.proportionalAmount,
         isDirect: false,
         amountInRaw: split[i]!,
+        amountInUsd,
         expectedAmountOutRaw,
         minAmountOutRaw: subtractSlippage(expectedAmountOutRaw, slippagePercent),
         kyberSwap,

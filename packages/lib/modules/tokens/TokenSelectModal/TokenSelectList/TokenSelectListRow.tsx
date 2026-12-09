@@ -64,7 +64,12 @@ export function TokenSelectListRow({
             _groupHover={isCurrentToken ? {} : { transform: 'scale(1.075)' }}
             transition="all 0.2s var(--ease-out-cubic)"
           >
-            <TokenIcon address={token.address} alt={token.symbol} chain={token.chain} />
+            <TokenIcon
+              address={token.address}
+              alt={token.symbol}
+              chain={token.chain}
+              logoURI={token.logoURI}
+            />
           </Box>
           <VStack align="start" height="full" justify="center" maxW="full" spacing="none">
             <HStack spacing="xxs">
