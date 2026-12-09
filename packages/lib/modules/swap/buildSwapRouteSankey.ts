@@ -3,6 +3,7 @@ import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
 import { getTokenColor } from '@repo/lib/styles/token-colors'
 import { Address, formatUnits } from 'viem'
 import { ApiToken } from '../tokens/token.types'
+import { resolveTokenLogoUri } from '../tokens/token.helpers'
 
 export type SwapSankeyNode = {
   /** Stable id: `${depth}:${address}` so the same token can appear in multiple hop columns. */
@@ -166,7 +167,7 @@ export function buildSwapRouteSankey(
       symbol: token?.symbol || shortAddress(normalized),
       color: colors.color,
       colorEnd: colors.colorEnd,
-      logoURI: token?.logoURI ?? undefined,
+      logoURI: resolveTokenLogoUri(token, getToken, chain),
     })
 
     return id

@@ -1,7 +1,7 @@
 'use client'
 
 import { useMandatoryContext } from '@repo/lib/shared/utils/contexts'
-import { createContext, PropsWithChildren } from 'react'
+import { createContext, PropsWithChildren, useContext } from 'react'
 import { Pool, PoolCore } from '../pool.types'
 import { Erc4626Metadata } from './getErc4626Metadata'
 import { PoolListItem } from '../pool.types'
@@ -34,18 +34,30 @@ export function usePoolsMetadataLogic(
     return poolsMetadata?.[poolChainId]?.[pool.address]
   }
 
-  function getErc4626ProtocolId(chain: AppChain, tokenAddress: string): string | undefined {
+  function getErc4626MetadataForToken(
+    chain: AppChain | number,
+    tokenAddress: string
+  ): Erc4626Metadata | undefined {
     if (!erc4626Metadata) return undefined
 
-    const chainKey = String(getChainId(chain))
+    const chainKey = typeof chain === 'number' ? String(chain) : String(getChainId(chain))
     const target = tokenAddress.toLowerCase()
 
     return erc4626Metadata.find(metadata =>
       metadata.addresses[chainKey]?.some(address => address.toLowerCase() === target)
-    )?.id
+    )
   }
 
-  return { getErc4626Metadata, getErc4626ProtocolId, getPoolMetadata }
+  function getErc4626ProtocolId(chain: AppChain, tokenAddress: string): string | undefined {
+    return getErc4626MetadataForToken(chain, tokenAddress)?.id
+  }
+
+  return {
+    getErc4626Metadata,
+    getErc4626MetadataForToken,
+    getErc4626ProtocolId,
+    getPoolMetadata,
+  }
 }
 
 export function PoolsMetadataProvider({
@@ -62,3 +74,6 @@ export function PoolsMetadataProvider({
 
 export const usePoolsMetadata = (): UsePoolsMetadataResult =>
   useMandatoryContext(PoolsMetadataContext, 'PoolsMetadata')
+
+export const useOptionalPoolsMetadata = (): UsePoolsMetadataResult | null =>
+  useContext(PoolsMetadataContext)

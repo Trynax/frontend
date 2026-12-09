@@ -5,6 +5,7 @@ import { IconButton, IconButtonProps, Tooltip } from '@chakra-ui/react'
 import { useWalletClient } from 'wagmi'
 import { getChainId } from '@repo/lib/config/app.config'
 import { useTokens } from './TokensProvider'
+import { resolveTokenLogoUri } from './token.helpers'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
 import { ensureError } from '@repo/lib/shared/utils/errors'
 
@@ -28,13 +29,15 @@ export function AddTokenToWalletButton({
     }
 
     try {
+      const image = resolveTokenLogoUri(token, getToken, chain)
+
       await walletClient.watchAsset({
         type: 'ERC20',
         options: {
           address: token.address,
           decimals: token.decimals,
           symbol: token.symbol,
-          ...(token.logoURI && { image: token.logoURI }),
+          ...(image && { image }),
         },
       })
     } catch (e) {
