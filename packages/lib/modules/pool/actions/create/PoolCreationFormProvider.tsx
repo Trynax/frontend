@@ -23,6 +23,7 @@ import { useWatch } from 'react-hook-form'
 import { useSearchParams } from 'next/navigation'
 import { useFormSteps } from '@repo/lib/shared/hooks/useFormSteps'
 import { validatePoolTokens } from './validatePoolCreationForm'
+import { useTokenRateProviders } from './useTokenRateProviders'
 
 export type UsePoolCreationFormResult = ReturnType<typeof usePoolFormLogic>
 export const PoolCreationFormContext = createContext<UsePoolCreationFormResult | null>(null)
@@ -119,6 +120,9 @@ export function usePoolFormLogic() {
     name: ['network', 'poolTokens'],
   })
 
+  // Pre-warm reviewed rate providers for the selected network before the user reaches Step 2.
+  useTokenRateProviders(network)
+
   const searchParams = useSearchParams()
 
   const formSteps = useFormSteps({
@@ -129,7 +133,11 @@ export function usePoolFormLogic() {
     shouldSkipRedirectToSavedStep: searchParams.has('protocol'),
     canRenderStepFn: (currentStepIndex: number) => {
       const stepRequiresValidTokens = currentStepIndex >= 2
-      const hasValidTokens = validatePoolTokens.isValidTokens(poolTokens)
+
+      const hasValidTokens =
+        validatePoolTokens.isValidTokens(poolTokens) &&
+        validatePoolTokens.hasValidRateProviders(poolTokens)
+
       const canRenderStep = stepRequiresValidTokens ? hasValidTokens : true
       return canRenderStep
     },

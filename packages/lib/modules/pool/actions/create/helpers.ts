@@ -2,10 +2,11 @@ import { PoolType } from '@frontier-fi/sdk'
 import { Address, zeroAddress } from 'viem'
 import { bn, fNumCustom, isBnParseable } from '@repo/lib/shared/utils/numbers'
 import type { GqlPoolType } from '@repo/lib/shared/services/api/generated/graphql'
+import type { GqlPriceRateProviderData } from '@repo/lib/shared/services/api/graphql-derived-types'
 import { GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import {
-  isConstantRateProvider,
-  isDynamicRateProvider,
+  isConstantRateProviderData,
+  isDynamicRateProviderData,
   isMarketRateProvider,
 } from '@repo/lib/modules/tokens/token.helpers'
 import { ApiOrCustomToken } from '@repo/lib/modules/tokens/token.types'
@@ -136,16 +137,36 @@ export function isPoolCreatorEnabled(poolType: PoolType): boolean {
   return poolType === PoolType.Stable || poolType === PoolType.Weighted
 }
 
+export function filterVerifiedRateProviders(
+  providers: Array<GqlPriceRateProviderData | null | undefined>
+): GqlPriceRateProviderData[] {
+  const seen = new Set<string>()
+  const result: GqlPriceRateProviderData[] = []
+
+  for (const provider of providers) {
+    if (!provider?.address) continue
+    if (provider.reviewed === false) continue
+    if (provider.summary != null && provider.summary !== 'safe') continue
+    if (isConstantRateProviderData(provider) || isDynamicRateProviderData(provider)) continue
+
+    const key = provider.address.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(provider)
+  }
+
+  return result
+}
+
 export function getVerifiedRateProviderAddress(
   token: ApiOrCustomToken | undefined
 ): Address | undefined {
-  if (!token || !('priceRateProviderData' in token) || !token.priceRateProviderData) {
+  if (!token?.priceRateProviderData) {
     return undefined
   }
 
-  if (isConstantRateProvider(token) || isDynamicRateProvider(token)) return undefined
-
-  return token.priceRateProviderData.address as Address | undefined
+  return filterVerifiedRateProviders([token.priceRateProviderData])[0]?.address as
+    Address | undefined
 }
 
 export function getDefaultPaysYieldFees(

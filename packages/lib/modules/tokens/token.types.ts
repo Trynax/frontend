@@ -51,7 +51,7 @@ export interface AmountHumanReadableMap {
   [address: string]: AmountHumanReadable
 }
 
-export type ApiToken = Omit<GetTokensQuery['tokens'][0], '__typename'> & {
+export type ApiToken = Omit<GetTokensQuery['tokens'][0], '__typename' | 'priceRateProviderData'> & {
   index?: number // Only used in add/remove to have access to the wrapped token from the underlying token
   wrappedToken?: ApiToken // Only used in add/remove to have access to the wrapped token from the underlying token
   underlyingToken?: ApiToken
@@ -72,6 +72,7 @@ export type CustomToken = {
   logoURI?: string
   decimals: number
   chainId: number
+  priceRateProviderData?: GqlPriceRateProviderData | null
 }
 
 export type ApiOrCustomToken = ApiToken | CustomToken

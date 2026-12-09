@@ -83,25 +83,9 @@ export const WEIGHTED_POOL_STRUCTURES = [
 ] as const
 
 export enum RateProviderOption {
-  Verified = 'verified',
   Custom = 'custom',
   Null = 'null',
 }
-
-export const RATE_PROVIDER_RADIO_OPTIONS = [
-  {
-    label: 'No rate provider',
-    value: RateProviderOption.Null,
-  },
-  {
-    label: 'Add the verified rate provider for this token: ',
-    value: RateProviderOption.Verified,
-  },
-  {
-    label: 'Add custom rate provider',
-    value: RateProviderOption.Custom,
-  },
-] as const
 
 export const INITIAL_TOKEN_CONFIG: PoolCreationToken = {
   address: undefined,

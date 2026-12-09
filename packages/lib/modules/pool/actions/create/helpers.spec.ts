@@ -10,6 +10,7 @@ import {
   WeightedPoolStructure,
 } from './constants'
 import {
+  filterVerifiedRateProviders,
   formatNumber,
   getCowRawWeight,
   getDefaultPaysYieldFees,
@@ -194,6 +195,38 @@ function makeToken(
     priceRateProviderData: rateProviderData,
   } as unknown as ApiOrCustomToken
 }
+
+describe('filterVerifiedRateProviders', () => {
+  it('keeps safe reviewed providers, excludes constant/dynamic/unsafe/unreviewed, and deduplicates', () => {
+    const a = {
+      address: verifiedRateProvider,
+      reviewed: true,
+      name: 'ERC4626RateProvider',
+      summary: 'safe',
+      warnings: [],
+    }
+
+    const b = {
+      address: customRateProvider,
+      reviewed: true,
+      name: 'tETH / ETH CombinedRateProvider',
+      summary: 'safe',
+      warnings: [],
+    }
+
+    const filtered = filterVerifiedRateProviders([
+      a,
+      { ...a, address: verifiedRateProvider.toUpperCase() },
+      { ...b, name: 'ConstantRateProvider' },
+      { ...b, name: 'DynamicWrappedEtherRateProvider' },
+      { ...b, reviewed: false },
+      { ...b, summary: 'unsafe' },
+      b,
+    ])
+
+    expect(filtered).toEqual([a, b])
+  })
+})
 
 describe('getVerifiedRateProviderAddress', () => {
   it('returns address for standard verified rate providers and excludes constant/dynamic', () => {

@@ -24,19 +24,20 @@ import { ConfigureTokenRateProvider } from './ConfigureTokenRateProvider'
 import { TotalWeightDisplay } from './TotalWeightDisplay'
 import { NumberInput } from '@repo/lib/shared/components/inputs/NumberInput'
 import { validatePoolTokens } from '../../validatePoolCreationForm'
-import { isMarketRateProvider } from '@repo/lib/modules/tokens/token.helpers'
+import { isMarketRateProviderData } from '@repo/lib/modules/tokens/token.helpers'
 import { PoolCreationToken, SupportedPoolTypes } from '../../types'
 import { useEffect } from 'react'
 import { useCoingeckoTokenPrice } from './useCoingeckoTokenPrice'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { GqlPriceRateProviderData } from '@repo/lib/shared/services/api/graphql-derived-types'
 import {
   isWeightedPool,
   isCustomWeightedPool,
   isAutoRangePool,
   isGyroEllipticPool,
   isCowPool,
-  getVerifiedRateProviderAddress,
 } from '../../helpers'
+import { useTokenRateProviders } from '../../useTokenRateProviders'
 import { PoolType } from '@frontier-fi/sdk'
 import { ChoosePoolTokensAlert } from './ChoosePoolTokensAlert'
 import { useFormState, useWatch } from 'react-hook-form'
@@ -57,6 +58,7 @@ export function ChoosePoolTokens() {
   const isPoolAtMaxTokens = validatePoolTokens.isAtMaxTokens(poolType, poolTokens)
 
   const { getTokensByChain } = useTokens()
+  const { getVerifiedRateProvidersForToken } = useTokenRateProviders(network)
   const listedTokens = getTokensByChain(network)
   const blacklistTokens = network ? TOKEN_BLACKLIST[network] : null
 
@@ -80,13 +82,36 @@ export function ChoosePoolTokens() {
   function handleTokenSelect(tokenMetadata: ApiOrCustomToken) {
     if (!tokenMetadata || selectedTokenIndex === null) return
 
-    const rateProvider = getVerifiedRateProviderAddress(tokenMetadata) ?? zeroAddress
-    const paysYieldFees = rateProvider !== zeroAddress && !isMarketRateProvider(tokenMetadata)
+    const verifiedProviders = getVerifiedRateProvidersForToken(tokenMetadata.address, tokenMetadata)
+
+    let rateProvider: Address | '' = zeroAddress
+    let paysYieldFees = false
+    let enrichedTokenData: ApiOrCustomToken = tokenMetadata
+
+    if (verifiedProviders.length === 1) {
+      const verifiedProvider = verifiedProviders[0]!
+      rateProvider = verifiedProvider.address as Address
+      paysYieldFees = !isMarketRateProviderData(verifiedProvider)
+
+      enrichedTokenData = {
+        ...tokenMetadata,
+        priceRateProviderData: verifiedProvider,
+      }
+    } else if (verifiedProviders.length > 1) {
+      // Multiple verified providers (often in different units): force explicit selection.
+      rateProvider = ''
+      paysYieldFees = false
+
+      enrichedTokenData = {
+        ...tokenMetadata,
+        priceRateProviderData: null,
+      }
+    }
 
     updatePoolToken(selectedTokenIndex, {
       address: tokenMetadata.address as Address,
       rateProvider,
-      data: tokenMetadata,
+      data: enrichedTokenData,
       paysYieldFees,
       amount: '',
       usdPrice: '',
@@ -116,13 +141,15 @@ export function ChoosePoolTokens() {
         <VStack align="start" spacing="0" w="full">
           <AnimatePresence initial={false}>
             {poolTokens.map((token, index) => {
-              const tokenData = listedTokens.find(
-                t => t.address.toLowerCase() === token.address?.toLowerCase()
-              ) as ApiToken
+              const tokenData =
+                (listedTokens.find(
+                  t => t.address.toLowerCase() === token.address?.toLowerCase()
+                ) as ApiToken | undefined) ?? token.data
 
-              const verifiedRateProviderAddress = tokenData
-                ? getVerifiedRateProviderAddress(tokenData)
-                : undefined
+              const verifiedRateProviders = getVerifiedRateProvidersForToken(
+                token.address,
+                tokenData
+              )
 
               return (
                 <motion.div
@@ -143,8 +170,8 @@ export function ChoosePoolTokens() {
                       }}
                       poolTokens={poolTokens}
                       poolType={poolType}
-                      rateProviderAddress={verifiedRateProviderAddress}
                       token={token}
+                      verifiedRateProviders={verifiedRateProviders}
                       weightedPoolStructure={weightedPoolStructure}
                     />
                   </Box>
@@ -191,7 +218,7 @@ export function ChoosePoolTokens() {
 interface ConfigureTokenProps {
   token: PoolCreationToken
   index: number
-  rateProviderAddress: Address | undefined
+  verifiedRateProviders: GqlPriceRateProviderData[]
   onToggleTokenClicked: () => void
   weightedPoolStructure: WeightedPoolStructure
   poolTokens: PoolCreationToken[]
@@ -202,7 +229,7 @@ interface ConfigureTokenProps {
 function ConfigureToken({
   token,
   index,
-  rateProviderAddress,
+  verifiedRateProviders,
   onToggleTokenClicked,
   weightedPoolStructure,
   poolTokens,
@@ -308,7 +335,7 @@ function ConfigureToken({
       {showRateProvider && token.address && (
         <ConfigureTokenRateProvider
           tokenIndex={index}
-          verifiedRateProviderAddress={rateProviderAddress}
+          verifiedRateProviders={verifiedRateProviders}
         />
       )}
     </VStack>

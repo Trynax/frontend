@@ -6,6 +6,8 @@ import {
 import {
   GetTokenPricesDocument,
   GetTokenPricesQuery,
+  GetTokenRateProvidersDocument,
+  GetTokenRateProvidersQuery,
   GetTokensDocument,
 } from '@repo/lib/shared/services/api/generated/graphql'
 import { getQueryName, mockGQL } from '../utils'
@@ -34,4 +36,18 @@ export function mockTokenPricesList(tokenPrices = defaultTokenPriceListMock) {
   }
 
   mockGQL(buildTokenPricesMswHandler(getTokenPrices))
+}
+
+export function buildTokenRateProvidersMswHandler(
+  tokenRateProviders: GetTokenRateProvidersQuery['tokenRateProviders'] = []
+) {
+  return gqlApi.query(getQueryName(GetTokenRateProvidersDocument), () => {
+    return GQLResponse({ tokenRateProviders })
+  })
+}
+
+export function mockTokenRateProviders(
+  tokenRateProviders: GetTokenRateProvidersQuery['tokenRateProviders'] = []
+) {
+  mockGQL(buildTokenRateProvidersMswHandler(tokenRateProviders))
 }

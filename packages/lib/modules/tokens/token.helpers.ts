@@ -13,6 +13,7 @@ import { Pool } from '../pool/pool.types'
 import { getVaultConfig, isCowAmmPool, isV3Pool } from '../pool/pool.helpers'
 import { PoolToken } from '../pool/pool.types'
 import { ApiToken, ApiOrCustomToken } from './token.types'
+import type { GqlPriceRateProviderData } from '@repo/lib/shared/services/api/graphql-derived-types'
 
 export function isNativeAsset(token: TokenBase | string, chain: AppChain | SupportedChainId) {
   return nativeAssetFilter(chain)(token)
@@ -190,16 +191,23 @@ export function getSpenderForCreatePool(chain: AppChain): Address {
   return permit2Address
 }
 
-export const isConstantRateProvider = (token: ApiToken) =>
-  token.priceRateProviderData &&
-  token.priceRateProviderData.name?.toLowerCase().includes('constant')
+export const isConstantRateProviderData = (
+  provider: Pick<GqlPriceRateProviderData, 'name'> | null | undefined
+): boolean => Boolean(provider?.name?.toLowerCase().includes('constant'))
 
-export const isDynamicRateProvider = (token: ApiToken) =>
-  token.priceRateProviderData && token.priceRateProviderData.name?.toLowerCase().includes('dynamic')
+export const isDynamicRateProviderData = (
+  provider: Pick<GqlPriceRateProviderData, 'name'> | null | undefined
+): boolean => Boolean(provider?.name?.toLowerCase().includes('dynamic'))
+
+export const isMarketRateProviderData = (
+  provider: Pick<GqlPriceRateProviderData, 'warnings'> | null | undefined
+): boolean => Boolean(provider?.warnings?.includes('market-rate'))
+
+export const isConstantRateProvider = (token: ApiOrCustomToken | undefined): boolean =>
+  Boolean(token && isConstantRateProviderData(token.priceRateProviderData))
+
+export const isDynamicRateProvider = (token: ApiOrCustomToken | undefined): boolean =>
+  Boolean(token && isDynamicRateProviderData(token.priceRateProviderData))
 
 export const isMarketRateProvider = (token: ApiOrCustomToken | undefined): boolean =>
-  Boolean(
-    token &&
-    'priceRateProviderData' in token &&
-    token.priceRateProviderData?.warnings?.includes('market-rate')
-  )
+  Boolean(token && isMarketRateProviderData(token.priceRateProviderData))
