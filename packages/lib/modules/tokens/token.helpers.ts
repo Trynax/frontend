@@ -13,7 +13,6 @@ import { Pool } from '../pool/pool.types'
 import { getVaultConfig, isCowAmmPool, isV3Pool } from '../pool/pool.helpers'
 import { PoolToken } from '../pool/pool.types'
 import { ApiToken, ApiOrCustomToken } from './token.types'
-import mainnetNetworkConfig from '@repo/lib/config/networks/mainnet'
 
 export function isNativeAsset(token: TokenBase | string, chain: AppChain | SupportedChainId) {
   return nativeAssetFilter(chain)(token)
@@ -174,12 +173,6 @@ export function getSpenderForCreatePool(chain: AppChain): Address {
   }
 
   return permit2Address
-}
-
-export const veBalBptAddress = mainnetNetworkConfig.tokens.addresses.veBalBpt as Address
-
-export function isVeBalBtpAddress(tokenAddress: Address) {
-  return isSameAddress(tokenAddress, veBalBptAddress)
 }
 
 export const isConstantRateProvider = (token: ApiToken) =>

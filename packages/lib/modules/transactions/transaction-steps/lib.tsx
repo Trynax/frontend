@@ -32,8 +32,6 @@ export type TransactionLabels = {
 }
 
 export type StepType =
-  | 'signBatchRelayer'
-  | 'approveBatchRelayer'
   | 'tokenApproval'
   | 'addLiquidity'
   | 'removeLiquidity'
@@ -69,8 +67,6 @@ export type StepType =
   | 'signature'
 
 export type TxActionId =
-  | 'SignBatchRelayer'
-  | 'ApproveBatchRelayer'
   | 'TokenApproval'
   | 'AddLiquidity'
   | 'RemoveLiquidity'

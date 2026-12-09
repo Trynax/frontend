@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { getChainId, getNativeAssetAddress, getNetworkConfig } from '@repo/lib/config/app.config'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { getRequiredTokenApprovals, areEmptyRawAmounts, RawAmount } from '../approval-rules'
 import { ApprovalAction, buildTokenApprovalLabels } from '../approval-labels'
@@ -30,7 +30,7 @@ export function getPermit2ApprovalTimestamps(nowMs: number): {
 }
 
 export type Params = {
-  chain: GqlChain
+  chain: AppChain
   approvalAmounts: RawAmount[]
   actionType: ApprovalAction
   bptSymbol?: string // Edge-case for approving

@@ -1,17 +1,12 @@
 'use client'
 
 import { memo, useMemo } from 'react'
-import { Button, HStack, Heading, Skeleton, Text, Tooltip, VStack } from '@chakra-ui/react'
-import { TokenIconStack } from '../../../../tokens/TokenIconStack'
-import { TokenStackPopover } from '../../../../tokens/TokenStackPopover'
+import { HStack, Heading, Skeleton, Text, VStack } from '@chakra-ui/react'
 import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
-import { useClaim } from '../../../actions/claim/ClaimProvider'
 import { getTotalAprRaw } from '../../../pool.utils'
 import { usePool } from '../../../PoolProvider'
 import { bn } from '@repo/lib/shared/utils/numbers'
-import { ClaimModal } from '../../../actions/claim/ClaimModal'
 import MainAprTooltip from '@repo/lib/shared/components/tooltips/apr-tooltip/MainAprTooltip'
-import { useGetUserPoolRewards } from '../../../useGetUserPoolRewards'
 import FadeInOnView from '@repo/lib/shared/components/containers/FadeInOnView'
 import { LabelWithTooltip } from '@repo/lib/shared/components/tooltips/LabelWithTooltip'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
@@ -19,52 +14,30 @@ import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 export type PoolMyStatsValues = {
   myLiquidity: number
   myPotentialWeeklyYield: string
-  myClaimableRewards: number
 }
 
-const POSSIBLE_STAKED_BALANCE_USD = 10000
+const POSSIBLE_LIQUIDITY_BALANCE_USD = 10000
 
 const MemoizedMainAprTooltip = memo(MainAprTooltip)
 
 export function UserSnapshotValues() {
-  const { chain, isLoading: isLoadingPool, myLiquiditySectionRef, pool } = usePool()
+  const { isLoading: isLoadingPool, myLiquiditySectionRef, pool } = usePool()
   const { toCurrency } = useCurrency()
-
-  const {
-    disabledReason,
-    hasNoRewards,
-    isDisabled,
-    previewModalDisclosure,
-    isLoading: isLoadingClaiming,
-    balRewards,
-    nonBalRewards,
-  } = useClaim()
-
-  const { myClaimableRewards, tokens, rewardsByToken } = useGetUserPoolRewards({
-    pool,
-    balRewards,
-    nonBalRewards,
-  })
 
   const myAprRaw = getTotalAprRaw(pool.dynamicData.aprItems)
 
   const poolMyStatsValues: PoolMyStatsValues | undefined = useMemo(() => {
-    if (pool && pool.userBalance && !isLoadingPool && !isLoadingClaiming) {
+    if (pool && pool.userBalance && !isLoadingPool) {
       const totalBalanceUsd = pool.userBalance.totalBalanceUsd
 
       return {
         myLiquidity: totalBalanceUsd,
-        myPotentialWeeklyYield: bn(totalBalanceUsd || POSSIBLE_STAKED_BALANCE_USD)
+        myPotentialWeeklyYield: bn(totalBalanceUsd || POSSIBLE_LIQUIDITY_BALANCE_USD)
           .times(bn(myAprRaw).div(52))
           .toFixed(2),
-        myClaimableRewards: myClaimableRewards,
       }
     }
-  }, [pool, myAprRaw, myClaimableRewards, isLoadingPool, isLoadingClaiming])
-
-  function onModalClose() {
-    previewModalDisclosure.onClose()
-  }
+  }, [pool, myAprRaw, isLoadingPool])
 
   function handleClick() {
     myLiquiditySectionRef?.current?.scrollIntoView({ behavior: 'smooth' })
@@ -107,7 +80,7 @@ export function UserSnapshotValues() {
         <VStack align="flex-start" spacing="xxs" w="full">
           <LabelWithTooltip
             label="My APR"
-            tooltip={`The APR you are likely to earn this week from staking in this pool on ${PROJECT_CONFIG.projectName}.`}
+            tooltip={`The APR you are likely to earn this week from providing liquidity to this pool on ${PROJECT_CONFIG.projectName}.`}
           />
           {poolMyStatsValues && poolMyStatsValues.myLiquidity ? (
             <MemoizedMainAprTooltip
@@ -133,7 +106,7 @@ export function UserSnapshotValues() {
           ) : (
             <LabelWithTooltip
               label="My potential weekly yield"
-              tooltip="The amount of incentives you could earn this week from staking in this pool"
+              tooltip="The amount you could earn this week from providing liquidity to this pool."
             />
           )}
 
@@ -144,51 +117,6 @@ export function UserSnapshotValues() {
           )}
         </VStack>
       </FadeInOnView>
-      <FadeInOnView scaleUp={false}>
-        <VStack align="flex-start" spacing="xxs" w="full">
-          <LabelWithTooltip
-            label="My claimable incentives"
-            tooltip="The amount of liquidity incentives you can claim from staking in this pool."
-          />
-          {poolMyStatsValues ? (
-            hasNoRewards ? (
-              <Heading size="h4">&mdash;</Heading>
-            ) : (
-              <HStack gap="xs">
-                <Heading size="h4">{toCurrency(poolMyStatsValues.myClaimableRewards)}</Heading>
-                <TokenStackPopover
-                  chain={chain}
-                  headerText="My claimable rewards"
-                  rewardsByToken={rewardsByToken}
-                  tokens={tokens}
-                >
-                  <TokenIconStack chain={chain} disablePopover size={20} tokens={tokens} />
-                </TokenStackPopover>
-                <Tooltip label={isDisabled ? disabledReason : ''}>
-                  <Button
-                    fontSize="sm"
-                    isDisabled={isDisabled}
-                    onClick={() => !isDisabled && previewModalDisclosure.onOpen()}
-                    rounded="sm"
-                    size="xxs"
-                    variant="primary"
-                    w="full"
-                  >
-                    Claim
-                  </Button>
-                </Tooltip>
-              </HStack>
-            )
-          ) : (
-            <Skeleton height="28px" w="100px" />
-          )}
-        </VStack>
-      </FadeInOnView>
-      <ClaimModal
-        chain={pool.chain}
-        isOpen={previewModalDisclosure.isOpen}
-        onClose={onModalClose}
-      />
     </>
   )
 }

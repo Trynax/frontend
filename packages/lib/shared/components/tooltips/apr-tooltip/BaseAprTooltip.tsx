@@ -22,7 +22,6 @@ import {
   votingIncentivesTooltipText,
   merklIncentivesTooltipText,
   surplusIncentivesTooltipText,
-  SupportedHookType,
   YieldBearingPoolToken,
   dynamicSwapFeesTooltipText as dynamicSwapFeesTooltipTextByHook,
 } from '@repo/lib/shared/hooks/useAprTooltip'
@@ -197,7 +196,7 @@ function BaseAprTooltip({
               apr={dynamicSwapFeesDisplayed}
               displayValueFormatter={usedDisplayValueFormatter}
               title={getDynamicSwapFeesLabel(hookType)}
-              tooltipText={dynamicSwapFeesTooltipTextByHook[hookType as SupportedHookType]}
+              tooltipText={dynamicSwapFeesTooltipTextByHook[hookType]}
             />
           </>
         ) : null}

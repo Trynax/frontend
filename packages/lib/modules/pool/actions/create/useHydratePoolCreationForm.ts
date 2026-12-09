@@ -6,7 +6,6 @@ import { useUninitializedPool } from './useUninitializedPool'
 export function useHydratePoolCreationForm() {
   const {
     poolFormData,
-    autoRangeFormData,
     eclpFormData,
     isLoadingPool,
     shouldHydratePoolCreationForm,
@@ -14,8 +13,7 @@ export function useHydratePoolCreationForm() {
     poolAddressParam,
   } = useUninitializedPool()
 
-  const { poolCreationForm, setPoolAddress, autoRangeConfigForm, eclpConfigForm, goToLastStep } =
-    usePoolCreationForm()
+  const { poolCreationForm, setPoolAddress, eclpConfigForm, goToLastStep } = usePoolCreationForm()
 
   // allows user to switch between uninitialzed pools
   useEffect(() => {
@@ -25,7 +23,6 @@ export function useHydratePoolCreationForm() {
   useEffect(() => {
     if (!isLoadingPool && shouldHydratePoolCreationForm && poolFormData) {
       poolCreationForm.reset(poolFormData)
-      if (autoRangeFormData) autoRangeConfigForm.reset(autoRangeFormData)
       if (eclpFormData) eclpConfigForm.reset(eclpFormData)
 
       setPoolAddress(poolAddressParam)

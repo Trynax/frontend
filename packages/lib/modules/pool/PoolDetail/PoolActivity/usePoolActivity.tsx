@@ -7,7 +7,7 @@ import { PoolVariant } from '../../pool.types'
 import { usePool } from '../../PoolProvider'
 import { GqlPoolEventTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { usePoolEvents } from '../../usePoolEvents'
-import { ChainSlug, getChainSlug } from '../../pool.utils'
+import { ChainSlug, getChainSlug, tryGetSupportedChainSlug } from '../../pool.utils'
 import { getPoolActivityDateCaption, getPoolActivityTitle } from '../../pool.helpers'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
 import { fNum } from '@repo/lib/shared/utils/numbers'
@@ -59,6 +59,7 @@ function usePoolActivityLogic() {
   const { isChartView, isListView } = usePoolActivityViewType()
 
   const _chain = getChainSlug(chain as ChainSlug)
+  const eventChain = pool?.chain ?? tryGetSupportedChainSlug(chain as string)
 
   const tabsList = useMemo(() => {
     const poolType = pool?.type
@@ -74,7 +75,7 @@ function usePoolActivityLogic() {
 
   const { loading, data, previousData } = usePoolEvents({
     poolId: poolId as string,
-    chainIn: [_chain],
+    chainIn: eventChain ? [eventChain] : [],
     first: MAX_EVENTS,
     skip: 0,
     type: toEventType(activeTab?.value),

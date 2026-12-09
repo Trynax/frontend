@@ -1,4 +1,3 @@
-import { balancerV2VaultAbi } from '@repo/lib/modules/web3/contracts/abi/generated'
 import { ManagedResult } from '@repo/lib/modules/transactions/transaction-steps/lib'
 import { testHook } from '@repo/lib/test/utils/custom-renderers'
 import { act, render, waitFor } from '@testing-library/react'
@@ -21,6 +20,7 @@ import {
   BALANCER_V2_CONTRACTS,
   BALANCER_V2_EXIT_KIND,
   balancerV2QueriesAbi,
+  balancerV2VaultAbi,
 } from '../balv2.constants'
 import { SourceBalV2PoolInfo } from '../getPoolMigrations'
 import { AaveStakePosition } from '../useBalV3MigratablePositions'

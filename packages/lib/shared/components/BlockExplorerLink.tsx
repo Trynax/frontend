@@ -3,7 +3,7 @@
 import { HStack, Link, Text } from '@chakra-ui/react'
 import { ArrowUpRight } from 'lucide-react'
 import { Address } from 'viem'
-import type { GqlChain } from '../services/api/generated/graphql'
+import type { AppChain } from '../services/api/graphql-enums'
 import { getBlockExplorerName, getBlockExplorerTxUrl } from '../utils/blockExplorer'
 import { getBlockExplorerAddressUrl } from '@repo/lib/shared/utils/blockExplorer'
 import { abbreviateAddress } from '@repo/lib/shared/utils/addresses'
@@ -11,7 +11,7 @@ import { Icon } from '@chakra-ui/react'
 
 type Props = {
   transactionHash?: Address
-  chain: GqlChain
+  chain: AppChain
   address?: Address
   fontSize?: string | Record<string, string>
   customLabel?: string

@@ -7,7 +7,6 @@ import { SwapHandler } from '../handlers/Swap.handler'
 import { SimulateSwapResponse, SwapState } from '../swap.types'
 import { swapQueryKeys } from './swapQueryKeys'
 import { SwapSimulationQueryResult } from './useSimulateSwapQuery'
-import { useRelayerSignature } from '../../relayer/RelayerSignatureProvider'
 import { usePermit2Signature } from '../../tokens/approvals/permit2/Permit2SignatureProvider'
 import { useIsSafeAccount } from '../../web3/safe.hooks'
 
@@ -32,7 +31,6 @@ export function useBuildSwapQuery({
 }) {
   const { userAddress, isConnected } = useUserAccount()
   const { slippage } = useUserSettings()
-  const { relayerApprovalSignature } = useRelayerSignature()
   const { permit2Signature: permit2 } = usePermit2Signature()
   const isSafeAccount = useIsSafeAccount()
 
@@ -45,7 +43,6 @@ export function useBuildSwapQuery({
     simulateResponse: simulationQuery.data || ({} as SimulateSwapResponse),
     isSafeAccount,
     wethIsEth,
-    relayerApprovalSignature,
     permit2,
   })
 
@@ -62,7 +59,6 @@ export function useBuildSwapQuery({
       simulateResponse,
       wethIsEth,
       isSafeAccount,
-      relayerApprovalSignature,
       permit2,
     })
 

@@ -2,7 +2,6 @@ import { getChainId, getNativeAsset, getNetworkConfig } from '@repo/lib/config/a
 import { TokenAmountToApprove } from '@repo/lib/modules/tokens/approvals/approval-rules'
 import { nullAddress } from '@repo/lib/modules/web3/contracts/wagmi-helpers'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
-import { GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { bn, isZero } from '@repo/lib/shared/utils/numbers'
 import {
@@ -27,15 +26,11 @@ import {
 import { HumanTokenAmountWithSymbol } from '../../tokens/token.types'
 import { Pool } from '../pool.types'
 import {
-  isComposableStableV1,
   isCowAmmPool,
-  isGyro,
   isUnbalancedLiquidityDisabled,
-  isV2Pool,
   isV3Pool,
   supportsWethIsEth,
   hasNestedPools,
-  isWeightedV1,
 } from '../pool.helpers'
 import { getActionableTokenSymbol } from '../pool-tokens.utils'
 import { allPoolTokens } from '../pool-tokens.utils'
@@ -238,14 +233,6 @@ export function supportsNestedActions(pool: Pool): boolean {
 }
 
 export function shouldUseRecoveryRemoveLiquidity(pool: Pool): boolean {
-  // DEBUG: Uncomment following if condition to allow testing pools in recovery mode (but note paused). Examples:
-  // pools/ethereum/v2/0x0da692ac0611397027c91e559cfd482c4197e4030002000000000000000005c9 (WEIGHTED)
-  // pools/ethereum/v2/0x156c02f3f7fef64a3a9d80ccf7085f23cce91d76000000000000000000000570 (COMPOSABLE_STABLE)
-  // if (pool.dynamicData.isInRecoveryMode) return true
-
-  // All composableStables V1 are in recovery mode and they should use recovery exit even if they are not paused
-  if (isComposableStableV1(pool)) return true
-
   if (pool.dynamicData.isInRecoveryMode) return true
 
   return false
@@ -256,11 +243,10 @@ export function requiresProportionalInput(pool: Pool): boolean {
 }
 
 export function requiresProportionalInputReason(pool: Pool): string | undefined {
-  if (isV3Pool(pool) && isUnbalancedLiquidityDisabled(pool)) {
+  if (isUnbalancedLiquidityDisabled(pool)) {
     return 'Adding unbalanced liquidity has been disabled in this pool'
   }
 
-  if (isGyro(pool.type) && !isV3Pool(pool)) return requiresProportionalTemplate('Gyro (CLP)')
   if (isCowAmmPool(pool.type)) return requiresProportionalTemplate('Cow AMM')
 
   return undefined
@@ -275,42 +261,8 @@ export function supportsProportionalAddLiquidityKind(pool: Pool): boolean {
   return supportsProportionalAddLiquidityReasons(pool) === undefined
 }
 
-export function supportsProportionalAddLiquidityReasons(pool: Pool): string | undefined {
-  if (isV2Pool(pool)) {
-    if (pool.type === GqlPoolTypeValues.Stable) return supportsProportionalTemplate('v2 stable')
-
-    if (pool.type === GqlPoolTypeValues.MetaStable) {
-      return supportsProportionalTemplate('v2 metastable')
-    }
-  }
-
-  // WeightedPool2Tokens pool types do not support AddLiquidityKind.Proportional in the SDK
-  if (isWeightedPool2Tokens(pool)) return supportsProportionalTemplate('v2 weighted 2 tokens')
-
-  // WeightedV1 pool types do not support AddLiquidityKind.Proportional in the SDK except for protocolVersion 3
-  if (!isV3Pool(pool) && isWeightedV1(pool)) {
-    return supportsProportionalTemplate('weightedV1 (non v3 protocol)')
-  }
-
+export function supportsProportionalAddLiquidityReasons(_pool: Pool): string | undefined {
   return undefined
-}
-
-function supportsProportionalTemplate(poolType: string) {
-  return `This is a ${poolType} pool which does not support liquidity to be added proportionally`
-}
-
-export function isWeightedPool2Tokens(pool: Pool): boolean {
-  if (
-    isV2Pool(pool) &&
-    isSameAddress(
-      (pool.factory as Address) || '',
-      getNetworkConfig(pool.chain).contracts.balancer?.WeightedPool2TokensFactory || '0xUndefined'
-    )
-  ) {
-    return true
-  }
-
-  return false
 }
 
 export function toPoolState(pool: Pool): PoolState {

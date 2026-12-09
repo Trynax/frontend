@@ -39,7 +39,7 @@ export const partialBoosted: PoolExample = {
   description:
     'Edge case: BOOSTED with 2 ERC4626 tokens but one of them (sDAI) has useUnderlyingForAddRemove == false',
   poolId: '0xd1d7fa8871d84d0e77020fc28b7cd5718c446522',
-  poolChain: GqlChainValues.Gnosis,
+  poolChain: GqlChainValues.Arbitrum,
   version: 3,
   // Freeze pool to avoid breaking useProportionalInput tests
   isFrozen: true,

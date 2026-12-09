@@ -17,7 +17,8 @@ export const TEST_ADDRESSES = {
   auraBal: '0x616e8bfa43f920657b3497dbf40d6b1a02d4608d',
   steth: '0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84',
   wsteth: '0x7f39c581F595B53c5cb19bD0b3f8dA6c935E2Ca0',
-  vaultV2: '0xBA12222222228d8Ba445958a75a0704d566BF2C8',
+  router: '0xAE563E3f82195219505E2F33BenchRouter000000',
+  vaultV3: '0xFF00009C1A83Ec25434522ef355b99e9a70000FF',
 } as const
 
 export const TEST_ACCOUNT = '0x1111111111111111111111111111111111111111' as Address
@@ -32,10 +33,10 @@ export function createMockSdkSimulateSwapResponse(overrides?: {
   mockBuildCall: ReturnType<typeof vi.fn>
   mockBuildCallWithPermit2: ReturnType<typeof vi.fn>
 } {
-  const protocolVersion = overrides?.protocolVersion ?? 2
+  const protocolVersion = overrides?.protocolVersion ?? 3
   const callData = overrides?.callData ?? '0xdefault_tx_data'
   const permit2CallData = overrides?.permit2CallData ?? '0xpermit2_tx_data'
-  const router = overrides?.router ?? TEST_ADDRESSES.vaultV2
+  const router = overrides?.router ?? TEST_ADDRESSES.router
 
   const mockBuildCall = vi.fn().mockReturnValue({
     callData,
@@ -141,7 +142,7 @@ export function createMockNetworkConfig(overrides?: {
     nativeAsset: { address: string }
     supportedWrappers: Array<{ baseToken: string; wrappedToken: string; swapHandler: string }>
   }
-  contracts: { balancer: { vaultV2: string } }
+  contracts: { balancer: { vaultV3: string; router: string } }
 } {
   return {
     chainId: 1,
@@ -165,7 +166,8 @@ export function createMockNetworkConfig(overrides?: {
     },
     contracts: {
       balancer: {
-        vaultV2: TEST_ADDRESSES.vaultV2,
+        vaultV3: TEST_ADDRESSES.vaultV3,
+        router: TEST_ADDRESSES.router,
       },
     },
   }

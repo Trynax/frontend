@@ -4,7 +4,7 @@ import { getTotalApr } from '../../pool/pool.utils'
 import { usePortfolioFilters } from './PortfolioFiltersProvider'
 import { bn } from '@repo/lib/shared/utils/numbers'
 
-export type PortfolioTableSortingId = 'vebal' | 'liquidity' | 'apr'
+export type PortfolioTableSortingId = 'liquidity' | 'apr'
 export interface PortfolioSortingData {
   id: PortfolioTableSortingId | GqlPoolOrderBy
   desc: boolean
@@ -41,15 +41,14 @@ function sortingReducer(state: SortingState, action: SortingAction): SortingStat
 }
 
 export function usePortfolioSorting() {
-  const { filteredExpandedPools, selectedNetworks, selectedPoolTypes, selectedStakingTypes } =
-    usePortfolioFilters()
+  const { filteredExpandedPools, selectedNetworks, selectedPoolTypes } = usePortfolioFilters()
 
   const [manualSortingObj, dispatch] = useReducer(sortingReducer, null)
 
   // need useMemo here to prevent infinite loop in useEffect below
   const filterStateKey = useMemo(() => {
-    return `${selectedNetworks?.length || 0}-${selectedPoolTypes?.length || 0}-${selectedStakingTypes?.length || 0}`
-  }, [selectedNetworks, selectedPoolTypes, selectedStakingTypes])
+    return `${selectedNetworks?.length || 0}-${selectedPoolTypes?.length || 0}`
+  }, [selectedNetworks, selectedPoolTypes])
 
   // Dispatch reset when filter state changes
   useEffect(() => {

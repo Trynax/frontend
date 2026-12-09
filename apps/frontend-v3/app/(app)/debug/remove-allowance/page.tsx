@@ -26,8 +26,10 @@ export default function Page() {
     functionName: 'approve',
     labels,
     chainId,
-    args: [networkConfig.contracts.balancer.vaultV2, 0n],
-    enabled: !!userAddress,
+    args: [networkConfig.contracts.permit2 || networkConfig.contracts.balancer.vaultV3!, 0n],
+    enabled:
+      !!userAddress &&
+      !!(networkConfig.contracts.permit2 || networkConfig.contracts.balancer.vaultV3),
     onTransactionChange: () => {},
   }
 

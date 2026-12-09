@@ -1,4 +1,5 @@
-import { MetadataRoute } from 'next'
+import type { MetadataRoute } from 'next'
+import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 
 export default function robots(): MetadataRoute.Robots {
   return {
@@ -7,6 +8,6 @@ export default function robots(): MetadataRoute.Robots {
       allow: '/',
       disallow: '/private/',
     },
-    sitemap: 'https://balancer.fi/sitemap.xml',
+    sitemap: `${PROJECT_CONFIG.appUrl}/sitemap.xml`,
   }
 }

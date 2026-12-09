@@ -1,7 +1,6 @@
 import type {
   GqlNestedPool,
   GqlPoolElement,
-  QuantAmmWeightSnapshot,
 } from '@repo/lib/shared/services/api/graphql-derived-types'
 import {
   GetPoolsQuery,
@@ -17,35 +16,6 @@ import { Address, Hex } from 'viem'
 import { ApiToken } from '../tokens/token.types'
 
 export type Pool = GqlPoolElement
-/** @deprecated Prefer Pool['staking'] — kept for leftover imports. */
-export type LegacyPoolStaking = NonNullable<Pool['staking']>
-
-/** Legacy LBP shape. Frontier pools do not include these fields. */
-export type LbpV3 = Pool & {
-  startTime: number
-  endTime: number
-  /** Address string in some call sites; token object in others. */
-  projectToken?: any
-  projectTokenIndex: number
-  reserveTokenIndex: number
-  projectTokenRate?: string
-  reserveToken?: any
-  isProjectTokenSwapInBlocked?: boolean
-  topTrades?: Array<{
-    value: string
-    address: string
-    timestamp?: number
-  }>
-  lbpName?: string
-  description?: string
-  website?: string
-  x?: string | null
-  discord?: string | null
-  telegram?: string | null
-  owner?: string
-  poolCreator?: string
-  isSeedless?: boolean
-}
 export type PoolId = Hex
 export type PoolList = GetPoolsQuery['pools']
 export type PoolListItem = PoolList[0]
@@ -77,14 +47,9 @@ export enum BaseVariant {
 
 export type ProtocolVersion = 1 | 2 | 3
 
-// these variants support extra features in project config
-export enum PartnerVariant {
-  cow = 'cow',
-}
+export type PoolVariant = BaseVariant
 
-export type PoolVariant = BaseVariant | PartnerVariant
-
-export type PoolAction = 'add-liquidity' | 'remove-liquidity' | 'stake' | 'unstake'
+export type PoolAction = 'add-liquidity' | 'remove-liquidity'
 
 export interface FetchPoolProps {
   id: string
@@ -117,11 +82,7 @@ export interface PoolsQueryVariables extends GetPoolsQueryVariables {
 export const poolTypeFilters = [
   GqlPoolTypeValues.Weighted,
   GqlPoolTypeValues.Stable,
-  GqlPoolTypeValues.Gyro,
-  GqlPoolTypeValues.CowAmm,
-  GqlPoolTypeValues.Fx,
-  GqlPoolTypeValues.QuantAmmWeighted,
-  'AUTORANGE', // will be mapped to GqlPoolTypeValues.Reclamm
+  'GYRO',
 ] as const
 
 export type PoolFilterType = (typeof poolTypeFilters)[number]
@@ -139,16 +100,11 @@ export function isApiGqlPoolType(type: string): type is ApiGqlPoolType {
   return (API_GQL_POOL_TYPES as readonly string[]).includes(type)
 }
 
-// We need to map toggalable pool types to their corresponding set of GqlPoolTypes.
-// Values not in API_GQL_POOL_TYPES are filtered out before queries hit the API.
+// Map toggleable filter keys to their corresponding Frontier API GqlPoolType values.
 export const POOL_TYPE_MAP: { [key in PoolFilterType]: GqlPoolType[] } = {
   [GqlPoolTypeValues.Weighted]: [GqlPoolTypeValues.Weighted],
   [GqlPoolTypeValues.Stable]: [GqlPoolTypeValues.Stable],
-  [GqlPoolTypeValues.Gyro]: [GqlPoolTypeValues.GyroE],
-  [GqlPoolTypeValues.CowAmm]: [GqlPoolTypeValues.CowAmm],
-  [GqlPoolTypeValues.Fx]: [GqlPoolTypeValues.Fx],
-  [GqlPoolTypeValues.QuantAmmWeighted]: [GqlPoolTypeValues.QuantAmmWeighted],
-  AUTORANGE: [GqlPoolTypeValues.Reclamm],
+  GYRO: [GqlPoolTypeValues.GyroE],
 }
 
 export const poolTagFilters = [
@@ -199,5 +155,3 @@ export enum PoolDisplayType {
   Name = 'name',
   TokenPills = 'token-pills',
 }
-
-export type PoolWithWeightSnapshots = Pool & { weightSnapshots?: QuantAmmWeightSnapshot[] }

@@ -11,9 +11,7 @@ vi.mock('./PortfolioProvider', () => ({
       userTotalBalance: bn(0),
     },
     totalFiatClaimableBalance: bn(0),
-    protocolRewardsBalance: bn(0),
     isLoadingPortfolio: false,
-    isLoadingClaimableRewards: false,
   }),
 }))
 

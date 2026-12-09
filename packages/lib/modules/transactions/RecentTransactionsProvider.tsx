@@ -2,7 +2,7 @@
 
 import { getChainId } from '@repo/lib/config/app.config'
 import { Toast } from '@repo/lib/shared/components/toasts/Toast'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { useMandatoryContext } from '@repo/lib/shared/utils/contexts'
 import { reportClientError } from '@repo/lib/shared/utils/error-logger'
 import { ensureError } from '@repo/lib/shared/utils/errors'
@@ -52,7 +52,7 @@ export type TrackedTransaction = {
   toastId?: ToastId
   timestamp: number
   init?: string
-  chain: GqlChain
+  chain: AppChain
   duration?: number | null
   poolId?: string
   safeTxId?: string

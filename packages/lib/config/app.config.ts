@@ -3,7 +3,7 @@ import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { keyBy } from 'lodash'
 import { Config, NetworkConfig, SupportedChainId } from './config.types'
 import networks from './networks'
-import { Address, zeroAddress } from 'viem'
+import { Address } from 'viem'
 
 if (!process.env.NEXT_PUBLIC_API_URL) {
   throw new Error(
@@ -72,15 +72,6 @@ export function getChainName(chainId: AppChain | SupportedChainId) {
 
 export function getChainShortName(chainId: AppChain | SupportedChainId) {
   return getNetworkConfig(chainId).shortName
-}
-
-export function hasRelayerBeenDeployed(chainId: SupportedChainId) {
-  const config = getNetworkConfig(chainId)
-
-  return (
-    config.contracts.balancer.relayerV6 !== zeroAddress &&
-    config.contracts.balancer.vaultV2 !== zeroAddress
-  )
 }
 
 /** Vault from network config (populated via SDK AddressProvider, same as Balancer). */

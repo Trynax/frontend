@@ -151,10 +151,9 @@ export default function Privacy() {
               </p>
               <p>
                 One critique of this approach is that the Frontier Finance Vault could be a single
-                point of failure—i.e. hack the vault, get all the tokens of the protocol. This
-                Frontier Finance Vault architecture was heavily audited prior to launch and has now
-                been battle-tested since May 2021, securing over $3b. It has also been forked by
-                other teams across different networks without issue.
+                point of failure—i.e. hack the vault, get all the tokens of the protocol. Frontier
+                Finance is an official fork of the Balancer V3 vault architecture, which was heavily
+                audited prior to launch and uses immutable core contracts.
               </p>
               <h5>How Frontier Finance aims to mitigate this risk:</h5>
               <ul>

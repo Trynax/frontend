@@ -1,10 +1,9 @@
 import { getChainId, getVaultV3Address } from '@repo/lib/config/app.config'
 import { useReadContracts } from 'wagmi'
-import { gyroEclpPoolAbi } from '../../web3/contracts/abi/generated'
 import { Pool } from '../../pool/pool.types'
 import { Address, erc4626Abi } from 'viem'
 import { GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
-import { isBoosted, isV3Pool } from '../../pool/pool.helpers'
+import { isBoosted } from '../../pool/pool.helpers'
 import { shouldUseUnderlyingToken } from '../../pool/pool-tokens.utils'
 import type { ApiToken } from '../../tokens/token.types'
 import { useMemo } from 'react'
@@ -24,18 +23,17 @@ type UnwrapCallMeta = {
 
 export function useGetTokenRates(pool: Pool) {
   const chainId = getChainId(pool.chain)
-  const isV3 = isV3Pool(pool)
   const isGyroE = pool.type === GqlPoolTypeValues.GyroE
 
-  const rateContractAddress: Address = isV3 ? getVaultV3Address(chainId) : (pool.address as Address)
+  const rateContractAddress: Address = getVaultV3Address(chainId)
 
   const { contracts, unwrapCalls } = useMemo(() => {
     const rateCall = {
       chainId,
-      abi: isV3 ? vaultExtensionAbi_V3 : gyroEclpPoolAbi,
-      functionName: isV3 ? ('getPoolTokenRates' as const) : ('getTokenRates' as const),
+      abi: vaultExtensionAbi_V3,
+      functionName: 'getPoolTokenRates' as const,
       address: rateContractAddress,
-      args: isV3 ? ([pool.address as Address] as const) : ([] as const),
+      args: [pool.address as Address] as const,
     }
 
     const calls: any[] = [rateCall]
@@ -71,7 +69,7 @@ export function useGetTokenRates(pool: Pool) {
     }
 
     return { contracts: calls, unwrapCalls: metas }
-  }, [chainId, isGyroE, isV3, pool, rateContractAddress])
+  }, [chainId, isGyroE, pool, rateContractAddress])
 
   const query = useReadContracts({
     contracts,
@@ -85,9 +83,8 @@ export function useGetTokenRates(pool: Pool) {
       return { data: null, unwrapRates: null }
     }
 
-    const rawRates = (
-      isV3 ? (rateEntry.result as readonly [unknown, readonly bigint[]])[1] : rateEntry.result
-    ) as readonly bigint[] | undefined
+    const rawRates = (rateEntry.result as readonly [unknown, readonly bigint[]])[1] as
+      readonly bigint[] | undefined
 
     if (
       !rawRates ||
@@ -116,7 +113,7 @@ export function useGetTokenRates(pool: Pool) {
       data: tokenRates,
       unwrapRates: unwraps as readonly [bigint, bigint],
     }
-  }, [query.data, isV3, unwrapCalls])
+  }, [query.data, unwrapCalls])
 
   return {
     ...query,

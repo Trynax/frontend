@@ -21,7 +21,7 @@ test('lowerCaseAddresses converts uppercase addresses to lowercase', () => {
       name: 'Another Hook',
       description: 'Another test hook',
       addresses: {
-        [GqlChainValues.Polygon]: ['0xAAAABBBBCCCCddddEEEEFFFF0000111122223333'],
+        [GqlChainValues.Base]: ['0xAAAABBBBCCCCddddEEEEFFFF0000111122223333'],
       },
     },
   ]
@@ -46,7 +46,7 @@ test('lowerCaseAddresses converts uppercase addresses to lowercase', () => {
       name: 'Another Hook',
       description: 'Another test hook',
       addresses: {
-        [GqlChainValues.Polygon]: ['0xaaaabbbbccccddddeeeeFFFF0000111122223333'.toLowerCase()],
+        [GqlChainValues.Base]: ['0xaaaabbbbccccddddeeeeFFFF0000111122223333'.toLowerCase()],
       },
     },
   ])

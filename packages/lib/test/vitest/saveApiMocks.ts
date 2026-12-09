@@ -9,6 +9,7 @@ import {
   saveAllPoolApiMocksFile,
   savePoolMock,
 } from '@repo/lib/modules/pool/__mocks__/savePoolMock'
+import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 
 const allPoolExamples = [...flatPoolExamples, ...boostedPoolExamples, ...nestedPoolExamples]
@@ -30,7 +31,7 @@ export default async function saveApiMocks({ apiUrl, poolId }: ApiMockOptions) {
 
     return savePoolMock({
       poolId: example.poolId,
-      chain: example.poolChain,
+      chain: example.poolChain as GqlChain,
       apiUrl,
       fileName: example.mockName,
       isFrozen: example.isFrozen,

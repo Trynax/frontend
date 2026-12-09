@@ -2,7 +2,6 @@
 
 import { tryGetSupportedChainSlug } from '@repo/lib/modules/pool/pool.utils'
 import { PriceImpactProvider } from '@repo/lib/modules/price-impact/PriceImpactProvider'
-import { RelayerSignatureProvider } from '@repo/lib/modules/relayer/RelayerSignatureProvider'
 import { SwapProviderProps, SwapProvider } from '@repo/lib/modules/swap/SwapProvider'
 import { TokenBalancesProvider } from '@repo/lib/modules/tokens/TokenBalancesProvider'
 import { TokenInputsValidationProvider } from '@repo/lib/modules/tokens/TokenInputsValidationProvider'
@@ -35,17 +34,15 @@ export default function SwapLayout({ props, children }: Props) {
   return (
     <TransactionStateProvider>
       <Permit2SignatureProvider>
-        <RelayerSignatureProvider>
-          <TokenInputsValidationProvider>
-            {!isLoadingTokens && (
-              <TokenBalancesProvider initTokens={initTokens}>
-                <PriceImpactProvider>
-                  <SwapProvider params={props}>{children}</SwapProvider>
-                </PriceImpactProvider>
-              </TokenBalancesProvider>
-            )}
-          </TokenInputsValidationProvider>
-        </RelayerSignatureProvider>
+        <TokenInputsValidationProvider>
+          {!isLoadingTokens && (
+            <TokenBalancesProvider initTokens={initTokens}>
+              <PriceImpactProvider>
+                <SwapProvider params={props}>{children}</SwapProvider>
+              </PriceImpactProvider>
+            </TokenBalancesProvider>
+          )}
+        </TokenInputsValidationProvider>
       </Permit2SignatureProvider>
     </TransactionStateProvider>
   )

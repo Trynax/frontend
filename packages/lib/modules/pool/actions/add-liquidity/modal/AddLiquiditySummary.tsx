@@ -2,7 +2,7 @@ import { HumanAmount, Slippage, TokenAmount } from '@frontier-fi/sdk'
 import { Address, formatUnits } from 'viem'
 import { MobileStepTracker } from '@repo/lib/modules/transactions/transaction-steps/step-tracker/MobileStepTracker'
 import { useBreakpoints } from '@repo/lib/shared/hooks/useBreakpoints'
-import { Box, Divider, Card, VStack } from '@chakra-ui/react'
+import { Card, VStack } from '@chakra-ui/react'
 import { usePool } from '../../../PoolProvider'
 import { PoolActionsPriceImpactDetails } from '../../PoolActionsPriceImpactDetails'
 import { useAddLiquidity } from '../AddLiquidityProvider'
@@ -12,7 +12,6 @@ import { ApiToken, HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/t
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { AddLiquidityReceiptResult } from '@repo/lib/modules/transactions/transaction-steps/receipts/receipt.hooks'
 import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
-import { StakingOptions } from './StakingOptions'
 import { GasCostSummaryCard } from '@repo/lib/modules/transactions/transaction-steps/GasCostSummaryCard'
 
 import { CardPopAnim } from '@repo/lib/shared/components/animations/CardPopAnim'
@@ -24,7 +23,6 @@ import {
   SlippageSelector,
 } from '../../SlippageSelector'
 import { bn, isZero } from '@repo/lib/shared/utils/numbers'
-import { getCanStake } from '../../stake.helpers'
 import { isNativeAsset, isWrappedNativeAsset } from '@repo/lib/modules/tokens/token.helpers'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { useTotalUsdValue } from '@repo/lib/modules/tokens/useTotalUsdValue'
@@ -247,17 +245,7 @@ export function AddLiquiditySummary({
       </Card>
 
       {shouldShowReceipt ? (
-        <>
-          <GasCostSummaryCard chain={pool.chain} transactionSteps={transactionSteps.steps} />
-          <CardPopAnim key="staking-options">
-            {Boolean((pool as { staking?: unknown }).staking) && getCanStake(pool) && (
-              <Box pt="sm">
-                <Divider mb="md" />
-                <StakingOptions />
-              </Box>
-            )}
-          </CardPopAnim>
-        </>
+        <GasCostSummaryCard chain={pool.chain} transactionSteps={transactionSteps.steps} />
       ) : hasQuoteContext ? (
         <CardPopAnim key="price-impact-details">
           <Card p="ms" variant="modalSubSection">

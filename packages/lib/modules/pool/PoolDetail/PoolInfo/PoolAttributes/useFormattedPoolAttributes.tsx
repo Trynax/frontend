@@ -6,15 +6,7 @@ import { format } from 'date-fns'
 import { zeroAddress } from 'viem'
 import { abbreviateAddress, isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { fNum } from '@repo/lib/shared/utils/numbers'
-import {
-  isBoosted,
-  isCowAmmPool,
-  isGyro,
-  isQuantAmmPool,
-  isStable,
-  isV2Pool,
-  isV3Pool,
-} from '../../../pool.helpers'
+import { isBoosted, isCowAmmPool, isGyro, isQuantAmmPool, isStable } from '../../../pool.helpers'
 import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
 import { getPoolTypeLabel, shouldHideSwapFee } from '../../../pool.utils'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
@@ -77,22 +69,16 @@ export function useFormattedPoolAttributes() {
   const { usdValueForTokenAddress } = useTokens()
   const { getErc4626Metadata } = usePoolsMetadata()
 
-  const isV2 = isV2Pool(pool)
-  const isV3 = isV3Pool(pool)
   const delegateOwner = PROJECT_CONFIG.delegateOwner
 
   const poolOwnerData = useMemo(() => {
     if (!pool?.swapFeeManager) return
     const { swapFeeManager, chain } = pool
 
-    // swapFeeManager replaces the deprecated owner field. Zero means immutable on v2
-    // and governance on v3.
-    const isImmutable =
-      isCowAmmPool(pool.type) || (isSameAddress(swapFeeManager, zeroAddress) && isV2)
+    const isImmutable = isCowAmmPool(pool.type)
 
     const isGovernance =
-      isSameAddress(swapFeeManager, delegateOwner) ||
-      (isSameAddress(swapFeeManager, zeroAddress) && isV3)
+      isSameAddress(swapFeeManager, delegateOwner) || isSameAddress(swapFeeManager, zeroAddress)
 
     if (isImmutable) {
       return {
@@ -105,7 +91,7 @@ export function useFormattedPoolAttributes() {
 
     if (isGovernance) {
       return {
-        title: `Delegate ${isV2 ? 'owner' : 'manager'}`,
+        title: 'Delegate manager',
         link: '',
         editableText: 'editable by governance',
         attributeImmutabilityText: isStable(pool.type)
@@ -114,7 +100,7 @@ export function useFormattedPoolAttributes() {
       }
     }
 
-    const editableBy = `editable by ${isV2 ? 'pool owner' : 'swap fee manager'}`
+    const editableBy = 'editable by swap fee manager'
 
     return {
       title: abbreviateAddress(swapFeeManager),
@@ -124,7 +110,7 @@ export function useFormattedPoolAttributes() {
         ? ` except for swap fees and AMP factor ${editableBy}`
         : ` except for swap fees ${editableBy}`,
     }
-  }, [pool, isV2, isV3, delegateOwner])
+  }, [pool, delegateOwner])
 
   const formattedPoolAttributes = useMemo((): FormattedPoolAttributes[] => {
     if (!pool) return []
@@ -171,7 +157,7 @@ export function useFormattedPoolAttributes() {
         : null,
       poolOwnerData
         ? {
-            title: isV2 ? 'Pool owner' : 'Swap fee manager',
+            title: 'Swap fee manager',
             value: poolOwnerData.title,
             link: poolOwnerData.link || undefined,
           }
@@ -197,7 +183,7 @@ export function useFormattedPoolAttributes() {
     }
 
     return attributes
-  }, [pool, poolOwnerData, isV2, toCurrency, usdValueForTokenAddress, getErc4626Metadata])
+  }, [pool, poolOwnerData, toCurrency, usdValueForTokenAddress, getErc4626Metadata])
 
   return formattedPoolAttributes
 }

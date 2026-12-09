@@ -93,59 +93,8 @@ const tokenColors: Partial<Record<AppChain, Record<Address, TokenColorDef>>> = {
     '0xbc78d84ba0c46dfe32cf2895a19939c86b81a777': { from: '#FDDB6F', to: '#D88B2C' }, // SolvBTC
     '0x9ee1963f05553ef838604dd39403be21cef26aa4': { from: '#AC96FF', to: '#7E00FF' }, // USDp
   },
-  [GqlChainValues.Gnosis]: {
-    '0x6b175474e89094c44da98b954eedeac495271d0f': { from: '#FF5733', to: '#FF5733' }, // DAI
-    '0x4e15361fd6b4bb609fa63c81a2be19d873717870': { from: '#33FF57', to: '#33FF57' }, // FTM
-    '0x9c58bacc331c9aa871afd802db6379a98e80cedb': { from: '#00132A', to: '#002A5C' }, // GNO
-    '0x57f664882f762fa37903fc864e2b633d384b411a': { from: '#F2F3F7', to: '#CECDFE' }, // waGnoWETH
-    '0x6c76971f98945ae98dd7d4dfca8711ebea946ea6': { from: '#00A3FF', to: '#99DAFF' }, // wstETH
-    '0x773cda0cade2a3d86e6d4e30699d40bb95174ff2': { from: '#00A3FF', to: '#99DAFF' }, // waGnowstETH
-    '0xaf204776c7245bf4147c2612bf6e5972ee483701': { from: '#81C24D', to: '#57B14E' }, // sDAI
-    '0x4ecaba5870353805a9f068101a40e0f32ed605c6': { from: '#27A17C', to: '#42EBB8' }, // USDT
-    '0x2a22f9c3b484c3629090feed35f17ff8f88f76f0': { from: '#1075E2', to: '#62A8F4' }, // USDC.e
-    '0x51350d88c1bd32cc6a79368c9fb70373fb71f375': { from: '#1075E2', to: '#62A8F4' }, // waGnoUSDCe
-    '0xf0e7ec247b918311afa054e0aedb99d74c31b809': { from: '#1075E2', to: '#62A8F4' }, // waUSDCn
-    '0x58d9acac48a4077e4909181c48decd00e5ba5de4': { from: '#28D358', to: '#9AF9B5' }, // waGnoGHO
-  },
-  [GqlChainValues.Optimism]: {
-    '0x4200000000000000000000000000000000000042': { from: '#FF5733', to: '#FF5733' }, // OP
-    '0x7f5c764cbc14f9669b88837ca1490cca17c31607': { from: '#33FF57', to: '#33FF57' }, // USDC
-    '0x6b175474e89094c44da98b954eedeac495271d0f': { from: '#3357FF', to: '#3357FF' }, // DAI
-    '0x464b808c2c7e04b07e860fdf7a91870620246148': { from: '#F2F3F7', to: '#CECDFE' }, // waOptWETH
-    '0x9bcef72be871e61ed4fbbc7630889bee758eb81d': { from: '#FE856C', to: '#FFC5A8' }, // rETH
-  },
-  [GqlChainValues.Polygon]: {
-    '0x0000000000000000000000000000000000001010': { from: '#FF5733', to: '#FF5733' }, // MATIC
-    '0x7ceb23fd6bc0add59e62ac25578270cff1b9f619': { from: '#F2F3F7', to: '#CECDFE' }, // WETH
-    '0x6b175474e89094c44da98b954eedeac495271d0f': { from: '#3357FF', to: '#3357FF' }, // DAI
-    '0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6': { from: '#F09242', to: '#F09242' }, // WBTC
-    '0xdf7837de1f2fa4631d716cf2502f8b230f1dcc32': { from: '#00CCFF', to: '#66E0FF' }, // TEL
-    '0x2791bca1f2de4661ed88a30c99a7a9449aa84174': { from: '#1075E2', to: '#62A8F4' }, // USDC
-    '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359': { from: '#1075E2', to: '#62A8F4' }, // USDC
-  },
   [GqlChainValues.Sepolia]: {
     '0x6b175474e89094c44da98b954eedeac495271d0f': { from: '#FF5733', to: '#FF5733' }, // DAI
-  },
-  [GqlChainValues.Hyperevm]: {
-    '0x5555555555555555555555555555555555555555': { from: '#DBFCF5', to: '#89F5DE' }, // WHYPE
-    '0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb': { from: '#27A17C', to: '#42EBB8' }, // USDT0
-    '0x3bcc0a5a66bb5bdceef5dd8a659a4ec75f3834d8': { from: '#27A17C', to: '#42EBB8' }, // MC_USDT0
-    '0xd3a9cb7312b9c29113290758f5adfe12304cd16a': { from: '#4582A3', to: '#82B1CA' }, // mcUSR
-    '0x0a3d8466f5de586fa5f6de117301e2f90bcc5c48': { from: '#FF9301', to: '#FFC980' }, // RLP
-    '0xca79db4b49f608ef54a5cb813fbed3a6387bc645': { from: '#000000', to: '#262626' }, // USDXL
-    '0xdc6f4239c1d8d3b955c06cb8f1a6cf18effc5bfe': { from: '#95F4DD', to: '#16D0A3' }, // stathyUSD₮0
-  },
-  [GqlChainValues.Plasma]: {
-    '0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb': { from: '#27A17C', to: '#42EBB8' }, // USDT0
-    '0xe0126f0c4451b2b917064a93040fd4770d6774b5': { from: '#27A17C', to: '#42EBB8' }, // waPlaUSDT0
-    '0x211cc4dd073734da055fbf44a2b4667d5e5fe5d2': { from: '#F5F5F5', to: '#BABABA' }, // sUSDe
-    '0xc63f1a8c0cd4493e18f6f3371182be01ce0bef02': { from: '#000000', to: '#222222' }, // waPlaUSDe
-    '0xa047fdfb3420a27a5f926735b475fe5a1e968786': { from: '#F2F3F7', to: '#CECDFE' }, // waPlaWETH
-    '0xa3d68b74bf0528fdd07263c60d6488749044914b': { from: '#A75CF6', to: '#39A9F5' }, // weETH
-    '0x0b2b2b2076d95dda7817e785989fe353fe955ef9': { from: '#01615B', to: '#C2FFF2' }, // sUSDai
-    '0x0a1a1a107e45b7ced86833863f482bc5f4ed82ef': { from: '#C2FFF2', to: '#01615B' }, // USDai
-    '0x6100e367285b01f48d07953803a2d8dca5d19873': { from: '#163029', to: '#367766' }, // WXPL
-    '0x6eaf19b2fc24552925db245f9ff613157a7dbb4c': { from: '#00AEEC', to: '#61D5FF' }, // xUSD
   },
   [GqlChainValues.Monad]: {
     '0x3bd359c1119da7da1d913d1c4d2b7c461115433a': { from: '#6E54FF', to: '#DDD7FE' }, //  WMON

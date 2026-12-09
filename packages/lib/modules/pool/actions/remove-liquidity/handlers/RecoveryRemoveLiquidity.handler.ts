@@ -59,24 +59,18 @@ export class RecoveryRemoveLiquidityHandler {
     permit,
   }: SdkBuildRemoveLiquidityInput): Promise<TransactionConfig> {
     const removeLiquidity = new RemoveLiquidity()
-    const protocolVersion = queryOutput.sdkQueryOutput.protocolVersion
 
     const buildCallParams = {
       ...queryOutput.sdkQueryOutput,
       slippage: Slippage.fromPercentage(`${Number(slippagePercent)}`),
       wethIsEth: false, // assuming we don't want to withdraw the native asset over the wrapped native asset for now.
-      protocolVersion,
+      protocolVersion: 3 as const,
       userData: '0x' as Hex,
     }
 
-    const paramsPerVersion = // sender and recipient should not be passed for V3 pools
-      protocolVersion !== 3
-        ? { ...buildCallParams, sender: account, recipient: account }
-        : buildCallParams
-
     const { callData, to, value } = permit
-      ? removeLiquidity.buildCallWithPermit(paramsPerVersion, permit)
-      : removeLiquidity.buildCall(paramsPerVersion)
+      ? removeLiquidity.buildCallWithPermit(buildCallParams, permit)
+      : removeLiquidity.buildCall(buildCallParams)
 
     return {
       account,

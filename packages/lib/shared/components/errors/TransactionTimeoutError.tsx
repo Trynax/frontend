@@ -2,11 +2,11 @@
 
 import { AlertProps, Text } from '@chakra-ui/react'
 import { Address } from 'viem'
-import type { GqlChain } from '../../services/api/generated/graphql'
+import type { AppChain } from '../../services/api/graphql-enums'
 import { BlockExplorerLink } from '../BlockExplorerLink'
 import { ErrorAlert } from './ErrorAlert'
 
-type Props = AlertProps & { transactionHash?: Address; chain: GqlChain }
+type Props = AlertProps & { transactionHash?: Address; chain: AppChain }
 
 export function TransactionTimeoutError({ transactionHash, chain, ...rest }: Props) {
   return (

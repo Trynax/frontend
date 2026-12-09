@@ -1,8 +1,7 @@
 'use client'
 
-import { Flex, Box, Heading } from '@chakra-ui/react'
+import { Flex, Heading } from '@chakra-ui/react'
 import Image from 'next/image'
-import { PoolVersionTag } from '../../PoolList/PoolListTable/PoolVersionTag'
 import { PoolListTokenPills } from '../../PoolList/PoolListTokenPills'
 import { usePool } from '../../PoolProvider'
 import { shouldHideSwapFee } from '../../pool.utils'
@@ -40,10 +39,6 @@ export default function PoolMetaBadges() {
           {pool.name}
         </Heading>
       )}
-
-      <Box pr="xxs">
-        <PoolVersionTag isSmall pool={pool} />
-      </Box>
 
       <PoolListTokenPills pool={pool} px="sm" py="2" />
 

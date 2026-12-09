@@ -26,7 +26,11 @@ import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 import { BalBadge } from '@repo/lib/shared/components/badges/BalBadge'
 import { NetworkIcon } from '@repo/lib/shared/components/icons/NetworkIcon'
 import { useCurrency } from '@repo/lib/shared/hooks/useCurrency'
-import { GetPoolsDocument, GetPoolsQuery } from '@repo/lib/shared/services/api/generated/graphql'
+import {
+  GetPoolsDocument,
+  GetPoolsQuery,
+  GqlChain,
+} from '@repo/lib/shared/services/api/generated/graphql'
 import { getBlockExplorerAddressUrl } from '@repo/lib/shared/utils/blockExplorer'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { fNum } from '@repo/lib/shared/utils/numbers'
@@ -148,7 +152,14 @@ export function useTargetMigrationPools(migrations: PoolMigration[]) {
   )
 
   const chainIn = useMemo(
-    () => uniq(migrations.map(migration => getGqlChain(migration.new.chainId as SupportedChainId))),
+    () =>
+      uniq(
+        migrations
+          .map(migration => getGqlChain(migration.new.chainId as SupportedChainId))
+          .filter((chain): chain is GqlChain =>
+            (PROJECT_CONFIG.supportedNetworks as readonly string[]).includes(chain)
+          )
+      ),
     [migrations]
   )
 

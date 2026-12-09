@@ -6,7 +6,6 @@ import {
   PublicWalletClient,
 } from '@frontier-fi/sdk'
 import { HumanTokenAmountWithSymbol } from '@repo/lib/modules/tokens/token.types'
-import { balancerV2VaultAbi } from '@repo/lib/modules/web3/contracts/abi/generated'
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import {
@@ -48,6 +47,7 @@ import {
   BALANCER_V2_CONTRACTS,
   balancerV2PoolReadAbi,
   balancerV2QueriesAbi,
+  balancerV2VaultAbi,
 } from './balv2.constants'
 import { BALANCER_V3_CONTRACTS } from './balv3.constants'
 import { SourceBalV2PoolInfo } from './getPoolMigrations'

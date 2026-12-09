@@ -14,10 +14,8 @@ import StarsIcon from '../../icons/StarsIcon'
 import { PoolListItem } from '@repo/lib/modules/pool/pool.types'
 import { FeaturedPool } from '@repo/lib/modules/pool/PoolProvider'
 import { Pool } from '@repo/lib/modules/pool/pool.types'
-import type { GqlPoolAprItemType } from '@repo/lib/shared/services/api/generated/graphql'
 import { GqlPoolAprItemTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import StarIcon from '../../icons/StarIcon'
-import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
 import { isPool } from '@repo/lib/modules/pool/pool-tokens.utils'
 
 interface Props extends Omit<
@@ -44,16 +42,9 @@ export function SparklesIcon({
   id?: string
   hoverColor?: string
 }) {
-  const hasRewardApr =
-    pool.dynamicData.aprItems.filter(item =>
-      (
-        [
-          GqlPoolAprItemTypeValues.Staking,
-          GqlPoolAprItemTypeValues.VeBalEmissions,
-          GqlPoolAprItemTypeValues.Merkl,
-        ] as GqlPoolAprItemType[]
-      ).includes(item.type)
-    ).length > 0
+  const hasRewardApr = pool.dynamicData.aprItems.some(
+    item => item.type === GqlPoolAprItemTypeValues.Merkl
+  )
 
   const hasOnlySwapApr =
     pool.dynamicData.aprItems.filter(item => item.type === GqlPoolAprItemTypeValues.SwapFee24h)
@@ -69,16 +60,6 @@ export function SparklesIcon({
     '#E9EEF5' // dark to
   )
 
-  const corePoolGradFrom = useColorModeValue(
-    '#BFA672', // light from
-    '#AE8C56' // dark from
-  )
-
-  const corePoolGradTo = useColorModeValue(
-    '#D9C47F', // light to
-    '#F4EAD2' // dark to
-  )
-
   const rewardsGradFrom = useColorModeValue(
     '#F49A55', // light from
     '#F49175' // dark from
@@ -91,11 +72,6 @@ export function SparklesIcon({
 
   let gradFromColor = defaultGradFrom
   let gradToColor = defaultGradTo
-
-  if (pool.id === PROJECT_CONFIG.corePoolId) {
-    gradFromColor = corePoolGradFrom
-    gradToColor = corePoolGradTo
-  }
 
   if (hasRewardApr) {
     gradFromColor = rewardsGradFrom

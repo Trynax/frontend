@@ -1,7 +1,7 @@
 'use client'
 
 import { TokenInput } from '@repo/lib/modules/tokens/TokenInput/TokenInput'
-import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
+import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
 import { HumanAmount, Path } from '@frontier-fi/sdk'
 import {
   Card,
@@ -233,7 +233,7 @@ export function SwapForm({
               {!isPoolSwap && hasMultipleNetworks(supportedNetworks) && (
                 <ChainSelect
                   onChange={newValue => {
-                    setSelectedChain(newValue as AppChain)
+                    setSelectedChain(newValue as GqlChain)
                     setTokenInAmount('')
                   }}
                   value={selectedChain}

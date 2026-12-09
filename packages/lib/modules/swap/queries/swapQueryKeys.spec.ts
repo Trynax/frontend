@@ -52,16 +52,10 @@ describe('swapQueryKeys.build', () => {
     expect(secondKey).not.toEqual(firstKey)
   })
 
-  it('changes key when wethIsEth or relayerApprovalSignature changes', () => {
+  it('changes key when wethIsEth changes', () => {
     const defaultKey = swapQueryKeys.build(baseBuildInputs)
     const ethKey = swapQueryKeys.build({ ...baseBuildInputs, wethIsEth: true })
 
-    const relayerKey = swapQueryKeys.build({
-      ...baseBuildInputs,
-      relayerApprovalSignature: '0xabcd',
-    })
-
     expect(ethKey).not.toEqual(defaultKey)
-    expect(relayerKey).not.toEqual(defaultKey)
   })
 })

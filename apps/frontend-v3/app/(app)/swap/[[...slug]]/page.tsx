@@ -3,7 +3,8 @@ import { Metadata } from 'next'
 
 export const metadata: Metadata = {
   title: 'Swap tokens on Frontier Finance',
-  description: `Swap tokens on networks like Ethereum, Optimism, Arbitrum and Base via the Frontier Finance decentralized exchange`,
+  description:
+    'Swap tokens on networks like Ethereum, Base, and Monad via the Frontier Finance decentralized exchange',
 }
 
 export default function SwapPage() {

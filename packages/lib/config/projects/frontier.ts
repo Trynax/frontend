@@ -1,13 +1,8 @@
 import { ProjectConfig } from '@repo/lib/config/config.types'
-import { PartnerVariant, PoolDisplayType, PoolFilterType } from '@repo/lib/modules/pool/pool.types'
-import { GqlChainValues, GqlPoolTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
+import { PoolDisplayType, PoolFilterType } from '@repo/lib/modules/pool/pool.types'
+import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 
-const hiddenPoolTypes: PoolFilterType[] = [
-  GqlPoolTypeValues.Fx,
-  GqlPoolTypeValues.CowAmm,
-  GqlPoolTypeValues.QuantAmmWeighted,
-  'AUTORANGE',
-]
+const hiddenPoolTypes: PoolFilterType[] = []
 
 export const ProjectConfigFrontier: ProjectConfig = {
   projectId: 'frontier',
@@ -28,15 +23,6 @@ export const ProjectConfigFrontier: ProjectConfig = {
     GqlChainValues.Monad,
     GqlChainValues.Sepolia,
   ],
-  variantConfig: {
-    [PartnerVariant.cow]: {
-      banners: {
-        headerSrc: '/images/partners/cow-header.svg',
-        footerSrc: '/images/partners/cow-footer.svg',
-      },
-    },
-  },
-  corePoolId: '0x5c6ee304399dbdb9c8ef030ab642b10820db8f56000200000000000000000014', // veBAL BAL8020 (Balancer 80 BAL 20 WETH) pool on Ethereum
   defaultNetwork: GqlChainValues.Mainnet,
   ensNetwork: GqlChainValues.Mainnet,
   delegateOwner: '0xba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1ba1b',
@@ -49,7 +35,6 @@ export const ProjectConfigFrontier: ProjectConfig = {
     poolDisplayType: PoolDisplayType.TokenPills,
     hidePoolTags: ['DYNAMIC_ECLP', 'VE8020'],
     hidePoolTypes: hiddenPoolTypes,
-    hideProtocolVersion: ['v2', 'v3', 'cow'],
     hideHooksFilters: true,
     requireHookReview: false,
     showPoolName: false,
@@ -124,7 +109,4 @@ export const ProjectConfigFrontier: ProjectConfig = {
       href: 'https://maxyz.xyz',
     },
   },
-  cowSupportedNetworks: [],
-  partnerCards: [],
-  promoItems: [],
 }

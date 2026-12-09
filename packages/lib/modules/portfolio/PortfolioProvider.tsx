@@ -2,12 +2,8 @@
 
 import { GetPoolsDocument } from '@repo/lib/shared/services/api/generated/graphql'
 import { useQuery } from '@apollo/client/react'
-import { createContext, PropsWithChildren, useCallback, useMemo } from 'react'
-import { useProtocolRewards } from './PortfolioClaim/useProtocolRewards'
-import { ClaimableReward, useClaimableBalances } from './PortfolioClaim/useClaimableBalances'
-import { BalTokenReward, useBalTokenRewards } from './PortfolioClaim/useBalRewards'
+import { createContext, PropsWithChildren, useMemo } from 'react'
 import { bn } from '@repo/lib/shared/utils/numbers'
-import type BigNumber from 'bignumber.js'
 import { useMandatoryContext } from '@repo/lib/shared/utils/contexts'
 import { useUserAccount } from '../web3/UserAccountProvider'
 import { useOnchainUserPoolBalances } from '../pool/queries/useOnchainUserPoolBalances'
@@ -15,26 +11,10 @@ import { Pool } from '../pool/pool.types'
 import { useRecentTransactions } from '../transactions/RecentTransactionsProvider'
 import { isAfter } from 'date-fns'
 import { compact, uniq, uniqBy } from 'lodash'
-import {
-  calcTotalStakedBalance,
-  getUserTotalBalance,
-  getUserTotalBalanceUsd,
-} from '../pool/user-balance.helpers'
+import { getUserTotalBalanceUsd } from '../pool/user-balance.helpers'
 import { getTimestamp } from '@repo/lib/shared/utils/time'
 import { useSupportedNetworks } from '../chains/useSupportedNetworks'
 
-export interface ClaimableBalanceResult {
-  status: 'success' | 'error'
-  result: bigint
-}
-
-export type PoolRewardsData = Pool & {
-  balReward?: BalTokenReward
-  claimableRewards?: ClaimableReward[]
-  totalFiatClaimBalance?: BigNumber
-}
-
-export type PoolRewardsDataMap = Record<string, PoolRewardsData>
 export type UsePortfolio = ReturnType<typeof usePortfolioLogic>
 
 export function usePortfolioLogic() {
@@ -90,32 +70,14 @@ export function usePortfolioLogic() {
     if (!isConnected || !userAddress) {
       return {
         pools: [],
-        stakedPools: [],
-        unstakedPools: [],
         userTotalBalance: bn(0),
       }
     }
 
-    const stakedPools: Pool[] = []
-    const unstakedPools: Pool[] = []
     let userTotalBalance = bn(0)
 
     poolsWithOnchainUserBalances.forEach(pool => {
       if (pool.userBalance && pool.userBalance.totalBalance === '0') return
-
-      const stakedBalance = bn(calcTotalStakedBalance(pool))
-      const poolTotalBalance = bn(getUserTotalBalance(pool))
-      const unstakedBalance = poolTotalBalance.minus(stakedBalance)
-      const isStaked = stakedBalance.gt(0)
-      const isUnstaked = unstakedBalance.gt(0)
-
-      if (isStaked) {
-        stakedPools.push(pool)
-      }
-
-      if (isUnstaked) {
-        unstakedPools.push(pool)
-      }
 
       userTotalBalance = userTotalBalance.plus(getUserTotalBalanceUsd(pool))
     })
@@ -125,131 +87,18 @@ export function usePortfolioLogic() {
         poolsWithOnchainUserBalances.filter(
           pool => pool.userBalance && pool.userBalance.totalBalance !== '0'
         ) || [],
-      stakedPools,
-      unstakedPools,
       userTotalBalance,
     }
   }, [poolsWithOnchainUserBalances, isConnected, userAddress])
 
-  // Bal token rewards
-  const { balRewardsData, refetchBalRewards, isLoadingBalRewards } = useBalTokenRewards(
-    portfolioData.stakedPools || []
-  )
-
-  // Protocol rewards
-  const { protocolRewardsData, isLoadingProtocolRewards, refetchProtocolRewards } =
-    useProtocolRewards()
-
-  // Other tokens rewards
-  const {
-    claimableRewards,
-    refetchClaimableRewards,
-    claimableRewardsByPoolMap,
-    isLoadingClaimableRewards,
-  } = useClaimableBalances(portfolioData.stakedPools || [])
-
-  const poolRewardsMap = useMemo(() => {
-    return portfolioData.stakedPools?.reduce((acc: PoolRewardsDataMap, pool) => {
-      const balReward = balRewardsData.find(r => r.pool.id === pool.id)
-      const claimableReward = claimableRewardsByPoolMap[pool.id]
-
-      const poolRewardsData: PoolRewardsData = {
-        ...pool,
-      }
-
-      acc[pool.id] = poolRewardsData
-
-      let totalFiatClaimableBalance = bn(0)
-
-      if (balReward) {
-        poolRewardsData.balReward = balReward
-        totalFiatClaimableBalance = totalFiatClaimableBalance.plus(balReward.fiatBalance)
-      }
-
-      if (claimableReward) {
-        poolRewardsData.claimableRewards = claimableReward
-
-        claimableReward.forEach(
-          r => (totalFiatClaimableBalance = totalFiatClaimableBalance.plus(r.fiatBalance))
-        )
-      }
-
-      poolRewardsData.totalFiatClaimBalance = totalFiatClaimableBalance
-      return acc
-    }, {})
-  }, [portfolioData.stakedPools, balRewardsData, claimableRewardsByPoolMap])
-
-  const rewardsByChainMap = useMemo(() => {
-    return portfolioData.stakedPools?.reduce((acc: Record<string, PoolRewardsData[]>, pool) => {
-      const poolReward = poolRewardsMap[pool.id]
-      const poolRewards = poolReward ? [poolReward] : []
-      const chainRewards = acc[pool.chain] ?? []
-      acc[pool.chain] = [...chainRewards, ...poolRewards]
-      return acc
-    }, {})
-  }, [portfolioData.stakedPools, poolRewardsMap])
-
-  const poolsByChainMap = useMemo(() => {
-    return portfolioData.stakedPools?.reduce((acc: Record<string, Pool[]>, pool) => {
-      const chainPools = acc[pool.chain] ?? []
-      acc[pool.chain] = [...chainPools, pool]
-      return acc
-    }, {})
-  }, [portfolioData.stakedPools])
-
-  const totalFiatClaimableBalance = useMemo(() => {
-    return portfolioData.stakedPools?.reduce((acc, pool) => {
-      return acc.plus(poolRewardsMap[pool.id]?.totalFiatClaimBalance || 0)
-    }, bn(0))
-  }, [portfolioData.stakedPools, poolRewardsMap])
-
-  const totalFiatClaimableBalanceByChain = useMemo(() => {
-    return Object.entries(poolsByChainMap).reduce(
-      (acc: Record<string, BigNumber>, [chain, pools]) => {
-        const sum = pools.reduce((total, pool) => {
-          return total.plus(poolRewardsMap[pool.id]?.totalFiatClaimBalance || 0)
-        }, bn(0))
-
-        acc[chain] = sum
-
-        return acc
-      },
-      {}
-    )
-  }, [poolsByChainMap, poolRewardsMap])
-
-  const protocolRewardsBalance = useMemo(() => {
-    return protocolRewardsData.reduce((acc, reward) => {
-      acc = acc.plus(reward.fiatBalance)
-      return acc
-    }, bn(0))
-  }, [protocolRewardsData])
-
-  const refetchClaimPoolData = useCallback(() => {
-    refetchBalRewards()
-    refetchClaimableRewards()
-  }, [refetchBalRewards, refetchClaimableRewards])
+  const totalFiatClaimableBalance = bn(0)
 
   return {
     portfolioData,
-    balRewardsData,
-    protocolRewardsData,
-    claimableRewards,
-    poolRewardsMap,
-    poolsByChainMap,
     poolsWithOnchainUserBalances,
     totalFiatClaimableBalance,
-    totalFiatClaimableBalanceByChain,
-    protocolRewardsBalance,
-    rewardsByChainMap,
-    refetchClaimPoolData,
-    refetchProtocolRewards,
-    isLoadingBalRewards,
-    isLoadingProtocolRewards,
-    isLoadingClaimableRewards,
     isLoadingPortfolio:
       isLoadingPoolsUserAddress || isLoadingOnchainUserBalances || isLoadingPoolsId,
-    isLoadingRewards: isLoadingBalRewards || isLoadingClaimableRewards || isLoadingProtocolRewards,
   }
 }
 

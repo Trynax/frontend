@@ -3,7 +3,7 @@ import {
   getNativeAssetAddress,
   getWrappedNativeAssetAddress,
 } from '@repo/lib/config/app.config'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { useMemo } from 'react'
 import { Address, encodeFunctionData, erc20Abi } from 'viem'
@@ -20,13 +20,13 @@ import {
   getRequiredTokenApprovals,
   isTheApprovedAmountEnough,
 } from './approval-rules'
-import { isVeBalBtpAddress, requiresDoubleApproval } from '../token.helpers'
+import { requiresDoubleApproval } from '../token.helpers'
 import { ErrorWithCauses } from '@repo/lib/shared/utils/errors'
 import { useStepsTransactionState } from '@repo/lib/modules/transactions/transaction-steps/useStepsTransactionState'
 
 export type Params = {
   spenderAddress: Address
-  chain: GqlChain
+  chain: AppChain
   approvalAmounts: RawAmount[]
   actionType: ApprovalAction
   isPermit2?: boolean
@@ -179,7 +179,7 @@ export function useTokenApprovalSteps({
 
     const props: ManagedErc20TransactionInput = {
       tokenAddress,
-      functionName: isVeBalBtpAddress(tokenAddress) ? 'increaseApproval' : 'approve',
+      functionName: 'approve',
       labels,
       isComplete,
       chainId: getChainId(chain),

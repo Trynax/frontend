@@ -19,7 +19,7 @@ import { useTokens } from '../tokens/TokensProvider'
 import { NativeWrapHandler } from './handlers/NativeWrap.handler'
 import { InfoIcon } from '@repo/lib/shared/components/icons/InfoIcon'
 import pluralize from 'pluralize'
-import { BaseDefaultSwapHandler } from './handlers/BaseDefaultSwap.handler'
+import { DefaultSwapHandler } from './handlers/DefaultSwap.handler'
 import { getFullPriceImpactLabel, getMaxSlippageLabel } from '../price-impact/price-impact.utils'
 import { RoutesPopover } from './RoutesCard'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
@@ -138,7 +138,7 @@ export function SwapDetails({ hideOrderRoute }: { hideOrderRoute?: boolean }) {
 
   const { priceImpactLevel, priceImpactColor, PriceImpactIcon, priceImpact } = usePriceImpact()
 
-  const isDefaultSwap = handler instanceof BaseDefaultSwapHandler
+  const isDefaultSwap = handler instanceof DefaultSwapHandler
   const isNativeWrapOrUnwrap = handler instanceof NativeWrapHandler
 
   const _slippage = isNativeWrapOrUnwrap ? 0 : slippage

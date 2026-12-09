@@ -1,7 +1,6 @@
 import { getNativeAssetAddress, getNetworkConfig } from '@repo/lib/config/app.config'
 import { BPT_DECIMALS } from '@repo/lib/modules/pool/pool.constants'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
-import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { bn } from '@repo/lib/shared/utils/numbers'
 import { HumanAmount, vaultExtensionAbi_V3 } from '@frontier-fi/sdk'
 import { Address, Log, erc20Abi, formatUnits, parseAbiItem, parseAbi, parseEventLogs } from 'viem'
@@ -13,10 +12,10 @@ import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 
 type ParseProps = {
   receiptLogs: Log[]
-  chain: GqlChain
+  chain: AppChain
   userAddress?: Address
   txValue: bigint
-  getToken: (address: Address, chain: GqlChain) => ApiToken | undefined
+  getToken: (address: Address, chain: AppChain) => ApiToken | undefined
   protocolVersion: ProtocolVersion
 }
 
@@ -24,8 +23,6 @@ export type ParseReceipt =
   | typeof parseAddLiquidityReceipt
   | typeof parseRemoveLiquidityReceipt
   | typeof parseSwapReceipt
-  | typeof parseLstStakeReceipt
-  | typeof parseLstWithdrawReceipt
   | typeof parsePoolCreationReceipt
   | typeof parseRecoveryModeChangedReceipt
 
@@ -51,7 +48,7 @@ export function parseAddLiquidityReceipt({
   const receivedBptUnits = formatUnits(receivedBptAmount || 0n, BPT_DECIMALS)
 
   return {
-    sentTokens: filterEdgeCases(sentTokens, chain),
+    sentTokens: filterEdgeCases(sentTokens),
     receivedBptUnits,
   }
 }
@@ -61,10 +58,9 @@ export function parseRemoveLiquidityReceipt({
   userAddress,
   chain,
   getToken,
-  protocolVersion,
 }: ParseProps) {
   const nativeAssetReceived =
-    (getIncomingWithdrawals(receiptLogs, chain, protocolVersion, userAddress) as bigint) || 0n
+    (getIncomingWithdrawals(receiptLogs, chain, userAddress) as bigint) || 0n
 
   const receivedErc20Tokens: HumanTokenAmount[] = getIncomingLogs(receiptLogs, userAddress).map(
     log => {
@@ -84,7 +80,7 @@ export function parseRemoveLiquidityReceipt({
   const sentBptUnits = formatUnits(sentBptAmount || 0n, BPT_DECIMALS)
 
   return {
-    receivedTokens: filterEdgeCases(receivedTokens, chain),
+    receivedTokens: filterEdgeCases(receivedTokens),
     sentBptUnits,
   }
 }
@@ -95,7 +91,6 @@ export function parseSwapReceipt({
   chain,
   getToken,
   txValue,
-  protocolVersion,
 }: ParseProps) {
   /**
    * GET SENT AMOUNT
@@ -118,7 +113,7 @@ export function parseSwapReceipt({
    * GET RECEIVED AMOUNT
    */
   const nativeAssetReceived =
-    (getIncomingWithdrawals(receiptLogs, chain, protocolVersion, userAddress) as bigint) || 0n
+    (getIncomingWithdrawals(receiptLogs, chain, userAddress) as bigint) || 0n
 
   const incomingData = getIncomingLogs(receiptLogs, userAddress)[0]
   const receivedTokenValue = incomingData?.args?.value || 0n
@@ -138,23 +133,8 @@ export function parseSwapReceipt({
   }
 }
 
-export function parseLstStakeReceipt({ receiptLogs, userAddress }: ParseProps) {
-  const amount = getIncomingLogsLstDeposited(receiptLogs, userAddress)
-
-  return {
-    receivedToken: _toHumanAmount('0xe5da20f15420ad15de0fa650600afc998bbe3955', amount, 18), // TODO: removed hardcoded address
-  }
-}
-
-export function parseLstWithdrawReceipt({ receiptLogs, userAddress, chain }: ParseProps) {
-  const amount = getIncomingLogsLstWithdrawn(receiptLogs, userAddress)
-  return {
-    receivedToken: _toHumanAmount(getNativeAssetAddress(chain), amount, 18),
-  }
-}
-
 export function parsePoolCreationReceipt({ receiptLogs, chain }: ParseProps) {
-  const { vaultV3, bCoWFactory } = getNetworkConfig(chain).contracts.balancer
+  const { vaultV3 } = getNetworkConfig(chain).contracts.balancer
 
   if (vaultV3) {
     const registeredLogs = parseEventLogs({
@@ -169,28 +149,15 @@ export function parsePoolCreationReceipt({ receiptLogs, chain }: ParseProps) {
   }
 
   const logs = parseEventLogs({
-    abi: parseAbi([
-      'event LOG_NEW_POOL(address indexed caller, address indexed bPool)',
-      'event PoolCreated(address indexed pool)',
-    ]),
+    abi: parseAbi(['event PoolCreated(address indexed pool)']),
     logs: receiptLogs,
   })
 
-  const log = logs.find(entry => {
-    if (entry.eventName === 'PoolCreated') {
-      return !vaultV3
-    }
-
-    if (entry.eventName === 'LOG_NEW_POOL' && bCoWFactory) {
-      return isSameAddress(entry.address, bCoWFactory)
-    }
-
-    return true
-  })
+  const log = logs.find(() => !vaultV3)
 
   if (!log) return { poolAddress: undefined }
 
-  return { poolAddress: log.eventName === 'PoolCreated' ? log.args.pool : log.args.bPool }
+  return { poolAddress: log.args.pool }
 }
 
 export function parseRecoveryModeChangedReceipt({ receiptLogs }: ParseProps) {
@@ -203,22 +170,6 @@ export function parseRecoveryModeChangedReceipt({ receiptLogs }: ParseProps) {
 
   return {
     enabled: logs[0]?.args?.recoveryMode || false,
-  }
-}
-
-export function parseLoopsDepositReceipt({ receiptLogs, userAddress }: ParseProps) {
-  const amount = getIncomingLogsLoopsDeposit(receiptLogs, userAddress)
-
-  return {
-    receivedToken: _toHumanAmount('0xc76995054ce51dfbbc954840d699b2f33d2538ee', amount, 18), // TODO: removed hardcoded address
-  }
-}
-
-export function parseLoopsWithdrawReceipt({ receiptLogs, userAddress }: ParseProps) {
-  const amount = getIncomingLogsLoopsWithdraw(receiptLogs, userAddress)
-
-  return {
-    receivedToken: _toHumanAmount('0xc76995054ce51dfbbc954840d699b2f33d2538ee', amount, 18), // TODO: removed hardcoded address
   }
 }
 
@@ -258,22 +209,14 @@ function getIncomingLogs(logs: Log[], userAddress?: Address) {
   })
 }
 
-function getIncomingWithdrawals(
-  logs: Log[],
-  chain: GqlChain,
-  protocolVersion: ProtocolVersion,
-  userAddress?: Address
-) {
+function getIncomingWithdrawals(logs: Log[], chain: AppChain, userAddress?: Address) {
   if (!userAddress) return undefined
   const networkConfig = getNetworkConfig(chain)
 
-  const from =
-    protocolVersion === 3
-      ? [
-          networkConfig.contracts.balancer.batchRouter,
-          networkConfig.contracts.balancer.router,
-        ].filter(address => address !== undefined)
-      : networkConfig.contracts.balancer.vaultV2
+  const from = [
+    networkConfig.contracts.balancer.batchRouter,
+    networkConfig.contracts.balancer.router,
+  ].filter(address => address !== undefined)
 
   // Catches when the wNativeAsset is withdrawn from the vault, assumption is
   // that his means the user is getting the same value in the native asset.
@@ -284,65 +227,10 @@ function getIncomingWithdrawals(
   })[0]?.args?.wad
 }
 
-function getIncomingLogsLstDeposited(logs: Log[], userAddress?: Address) {
-  return parseEventLogs({
-    abi: [
-      parseAbiItem(
-        'event Deposited(address indexed user, uint256 amountAssets, uint256 amountShares)'
-      ),
-    ],
-    args: { user: userAddress },
-    logs,
-  })[0]?.args?.amountShares
-}
+function filterEdgeCases(tokens: HumanTokenAmount[]) {
+  // ERC-20: Monerium EURe (Mainnet) forwards calls from frontend ERC-20 to controller proxy,
+  // emitting duplicate Transfer events.
+  const mainnetEUReAddress = '0x39b8B6385416f4cA36a20319F70D28621895279D'
 
-function getIncomingLogsLstWithdrawn(logs: Log[], userAddress?: Address) {
-  const test = parseEventLogs({
-    abi: [
-      parseAbiItem(
-        'event Withdrawn(address indexed user, uint256 withdrawId, uint256 amountAssets, uint8 kind, bool emergency)'
-      ),
-    ],
-    args: { user: userAddress },
-    logs,
-  })
-
-  return test[0]?.args?.amountAssets
-}
-
-function getIncomingLogsLoopsDeposit(logs: Log[], userAddress?: Address) {
-  return parseEventLogs({
-    abi: [
-      parseAbiItem(
-        'event Deposit(address indexed caller, address indexed receiver, uint256 sharesMinted, uint256 navIncreaseEth, uint256 totalCollateralEth, uint256 totalDebtEth, uint256 totalSupply)'
-      ),
-    ],
-    args: { receiver: userAddress },
-    logs,
-  })[0]?.args?.sharesMinted
-}
-
-function getIncomingLogsLoopsWithdraw(logs: Log[], userAddress?: Address) {
-  return parseEventLogs({
-    abi: [parseAbiItem('event Transfer(address indexed from, address indexed to, uint256 value)')],
-    args: { to: userAddress },
-    logs,
-  })[0]?.args?.value
-}
-
-function filterEdgeCases(tokens: HumanTokenAmount[], chain: GqlChain) {
-  // ERC-20: Monerium EURe (EURe)
-  const getERC20EUReAddress = () => {
-    if (chain === GqlChainValues.Gnosis) return '0x420ca0f9b9b604ce0fd9c18ef134c705e5fa3430'
-    if (chain === GqlChainValues.Polygon) return '0xE0aEa583266584DafBB3f9C3211d5588c73fEa8d'
-    return '0x39b8B6385416f4cA36a20319F70D28621895279D' // mainnet
-  }
-
-  /*
-      TODO:
-        properly implement this filter getting this info from LiquidityAdded/Removed event instead of Transfers
-        They use frontend (erc20) <> controller (upgradable proxy) setup - where calls to erc20 are forwarded to the controller.
-        Both emit events, which explains the duplicates.
-    */
-  return tokens.filter(t => !isSameAddress(t.tokenAddress, getERC20EUReAddress()))
+  return tokens.filter(t => !isSameAddress(t.tokenAddress, mainnetEUReAddress))
 }

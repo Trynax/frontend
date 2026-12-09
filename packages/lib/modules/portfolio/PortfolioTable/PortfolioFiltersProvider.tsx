@@ -6,15 +6,7 @@ import { useMandatoryContext } from '@repo/lib/shared/utils/contexts'
 import { uniq } from 'lodash'
 import { useSupportedNetworks } from '../../chains/useSupportedNetworks'
 import { POOL_TYPE_MAP, PoolFilterType } from '../../pool/pool.types'
-import {
-  ExpandedPoolType,
-  STAKING_LABEL_MAP,
-  StakingFilterKey,
-  StakingFilterKeyType,
-  useExpandedPools,
-  STAKING_FILTER_MAP,
-  ExpandedPoolInfo,
-} from './useExpandedPools'
+import { useExpandedPools, ExpandedPoolInfo } from './useExpandedPools'
 import { usePortfolio } from '../PortfolioProvider'
 import { poolTypeLabel } from '../../pool/pool.helpers'
 import { hasTinyBalance } from '../../pool/user-balance.helpers'
@@ -26,7 +18,6 @@ export function usePortfolioFiltersLogic() {
   const supportedNetworks = useSupportedNetworks()
   const [selectedNetworks, setSelectedNetworks] = useState<GqlChain[]>([])
   const [selectedPoolTypes, setSelectedPoolTypes] = useState<PoolFilterType[]>([])
-  const [selectedStakingTypes, setSelectedStakingTypes] = useState<StakingFilterKeyType[]>([])
   const [shouldFilterTinyBalances, setShouldFilterTinyBalances] = useState(true)
   const { portfolioData } = usePortfolio()
 
@@ -66,22 +57,12 @@ export function usePortfolioFiltersLogic() {
     }
   }
 
-  function toggleStakingType(checked: boolean, stakingTypeKey: StakingFilterKeyType) {
-    if (checked) {
-      setSelectedStakingTypes(current => uniq([...current, stakingTypeKey]))
-    } else {
-      setSelectedStakingTypes(current => current.filter(type => type !== stakingTypeKey))
-    }
-  }
-
   function resetFilters() {
     setSelectedNetworks([])
     setSelectedPoolTypes([])
-    setSelectedStakingTypes([])
   }
 
-  const totalFilterCount =
-    selectedNetworks.length + selectedPoolTypes.length + selectedStakingTypes.length
+  const totalFilterCount = selectedNetworks.length + selectedPoolTypes.length
 
   const availableNetworks = useMemo(
     () =>
@@ -118,46 +99,6 @@ export function usePortfolioFiltersLogic() {
     )
   }, [filteredBalancePools])
 
-  const availableStakingTypes = useMemo(() => {
-    const foundFilterKeys = new Set<StakingFilterKeyType>()
-
-    expandedPools.forEach(pool => {
-      if (pool.poolType) {
-        if (pool.poolType === ExpandedPoolType.StakedBal) {
-          foundFilterKeys.add(StakingFilterKey.Staked)
-        } else if (pool.poolType === ExpandedPoolType.Locked) {
-          foundFilterKeys.add(StakingFilterKey.Locked)
-        } else if (pool.poolType === ExpandedPoolType.Unlocked) {
-          foundFilterKeys.add(StakingFilterKey.Unlocked)
-        } else if (pool.poolType === ExpandedPoolType.Unstaked) {
-          foundFilterKeys.add(StakingFilterKey.Unstaked)
-        } else if (pool.poolType === ExpandedPoolType.Default) {
-          foundFilterKeys.add(StakingFilterKey.Default)
-        }
-      }
-    })
-
-    // Sort the staking types alphabetically with 'Default' coming last
-    const defaultValue = StakingFilterKey.Default
-
-    return Array.from(foundFilterKeys).sort((a, b) => {
-      if (a === defaultValue && b === defaultValue) {
-        return 0
-      }
-
-      if (a === defaultValue) {
-        return 1 // a is default, should come after b
-      }
-
-      if (b === defaultValue) {
-        return -1 // b is default, should come after a
-      }
-
-      // Neither is default, sort alphabetically by label
-      return STAKING_LABEL_MAP[a].localeCompare(STAKING_LABEL_MAP[b])
-    })
-  }, [expandedPools])
-
   const hasTinyBalances = portfolioData.pools.some(pool => hasTinyBalance(pool, minUsdBalance))
 
   const filteredExpandedPools = useMemo(() => {
@@ -177,13 +118,8 @@ export function usePortfolioFiltersLogic() {
       )
     }
 
-    if (selectedStakingTypes.length > 0) {
-      const targetPoolTypes = selectedStakingTypes.flatMap(key => STAKING_FILTER_MAP[key])
-      filtered = filtered.filter(pool => targetPoolTypes.includes(pool.poolType))
-    }
-
     return filtered.map(pool => removeHookDataFromPoolIfNecessary(pool)) as ExpandedPoolInfo[]
-  }, [expandedPools, selectedNetworks, selectedPoolTypes, selectedStakingTypes])
+  }, [expandedPools, selectedNetworks, selectedPoolTypes])
 
   return {
     selectedNetworks,
@@ -196,9 +132,6 @@ export function usePortfolioFiltersLogic() {
     setSelectedPoolTypes,
     togglePoolType,
     availablePoolTypes,
-    selectedStakingTypes,
-    toggleStakingType,
-    availableStakingTypes,
     shouldFilterTinyBalances,
     setShouldFilterTinyBalances,
     hasTinyBalances,

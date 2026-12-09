@@ -3,7 +3,7 @@ import * as echarts from 'echarts/core'
 import { useRef } from 'react'
 import { useParams } from 'next/navigation'
 import { secondsToMilliseconds, differenceInDays, format } from 'date-fns'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import EChartsReactCore from 'echarts-for-react/lib/core'
 import { ChainSlug, getChainSlug } from '../../pool.utils'
 import { useColorMode, useTheme as useChakraTheme } from '@chakra-ui/react'
@@ -30,7 +30,7 @@ const getDefaultPoolActivityChartOptions = (
   isMobile = false,
   is2xl = false,
   isExpanded = false,
-  chain: GqlChain,
+  chain: AppChain,
   minDate: number,
   maxDate: number,
   maxYAxisValue: number,

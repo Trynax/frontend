@@ -50,11 +50,8 @@ describe('getSafeWebUrl', () => {
 
   it('maps every supported chain to its safe shortname', () => {
     expect(getSafeWebUrl(1, SAFE_ADDRESS, 'id')).toContain('eth:')
-    expect(getSafeWebUrl(100, SAFE_ADDRESS, 'id')).toContain('gno:')
     expect(getSafeWebUrl(11155111, SAFE_ADDRESS, 'id')).toContain('sep:')
     expect(getSafeWebUrl(42161, SAFE_ADDRESS, 'id')).toContain('arb:')
-    expect(getSafeWebUrl(137, SAFE_ADDRESS, 'id')).toContain('matic:')
-    expect(getSafeWebUrl(10, SAFE_ADDRESS, 'id')).toContain('oeth:')
     expect(getSafeWebUrl(8453, SAFE_ADDRESS, 'id')).toContain('base:')
     expect(getSafeWebUrl(43114, SAFE_ADDRESS, 'id')).toContain('avax:')
   })

@@ -3,7 +3,7 @@ import { isNativeAsset } from '@repo/lib/shared/utils/addresses'
 import { Address } from 'viem'
 import { MAX_BIGINT } from '@repo/lib/shared/utils/numbers'
 import { InputAmount } from '@frontier-fi/sdk'
-import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
+import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { requiresDoubleApproval } from '../token.helpers'
 
 export type TokenAmountToApprove = {
@@ -18,7 +18,7 @@ export type TokenAmountToApprove = {
 export type RawAmount = Pick<InputAmount, 'address' | 'rawAmount'> & { symbol?: string }
 
 type TokenApprovalParams = {
-  chainId: GqlChain | SupportedChainId | null
+  chainId: AppChain | SupportedChainId | null
   rawAmounts: RawAmount[]
   allowanceFor: (tokenAddress: Address) => bigint
   isPermit2?: boolean
@@ -85,7 +85,7 @@ export function getRequiredTokenApprovals({
  * this and false otherwise.
  */
 function isDoubleApprovalRequired(
-  chainId: GqlChain | SupportedChainId,
+  chainId: AppChain | SupportedChainId,
   tokenAddress: Address,
   allowanceFor: (tokenAddress: Address) => bigint
 ): boolean {

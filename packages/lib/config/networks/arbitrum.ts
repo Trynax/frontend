@@ -1,8 +1,6 @@
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { NetworkConfig } from '../config.types'
 import { convertHexToLowerCase } from '@repo/lib/shared/utils/objects'
-import { PoolIssue } from '@repo/lib/modules/pool/alerts/pool-issues/PoolIssue.type'
-import { CSP_ISSUE_POOL_IDS } from '@repo/lib/shared/data/csp-issue'
 
 const networkConfig: NetworkConfig = {
   chainId: 42161,
@@ -16,7 +14,6 @@ const networkConfig: NetworkConfig = {
   },
   tokens: {
     addresses: {
-      bal: '0x040d1edc9569d4bab2d15287dc5a4f10f56a56b8',
       wNativeAsset: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
     },
     nativeAsset: {
@@ -42,45 +39,14 @@ const networkConfig: NetworkConfig = {
       '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9': 'USDT',
       '0x1debd73e752beaf79865fd6446b0c970eae7732f': 'cbETH',
       '0xec70dcb4a1efa46b8f2d97c310c9c4790ba5ffa8': 'rETH',
-      '0x040d1edc9569d4bab2d15287dc5a4f10f56a56b8': 'BAL',
-      '0x1509706a6c66ca549ff0cb464de88231ddbe213b': 'AURA',
     },
   },
   contracts: {
     multicall2: '0x80c7dd17b01855a6d2347444a0fcc36136a314de',
-    balancer: {
-      vaultV2: '0xBA12222222228d8Ba445958a75a0704d566BF2C8',
-      relayerV6: '0x9B892E515D2Ab8869F17488d64B3b918731cc70d',
-      minter: '0xc3ccacE87f6d3A81724075ADcb5ddd85a8A1bB68',
-      WeightedPool2TokensFactory: '0xCF0a32Bbef8F064969F21f7e02328FB577382018',
-      bCoWFactory: '0xE0e2Ba143EE5268DA87D529949a2521115987302',
-    },
-    veDelegationProxy: '0x81cFAE226343B24BA12EC6521Db2C79E7aeeb310',
+    balancer: {},
     permit2: '0x000000000022D473030F116dDEE9F6B43aC78BA3',
-    merkl: {
-      claims: '0x3Ef3D8bA38EBe18DB133cEc108f4D14CE00Dd9Ae',
-    },
   },
-  pools: convertHexToLowerCase({
-    issues: {
-      [PoolIssue.PoolOwnerVulnWarningGovernance]: [
-        '0x5a5884fc31948d59df2aeccca143de900d49e1a300000000000000000000006f',
-      ],
-      [PoolIssue.PoolOwnerVulnWarningEcosystem]: [
-        '0x0510ccf9eb3ab03c1508d3b9769e8ee2cfd6fdcf00000000000000000000005d',
-      ],
-      [PoolIssue.CspPoolVulnWarning]: CSP_ISSUE_POOL_IDS[GqlChainValues.Arbitrum],
-    },
-  }),
-  layerZeroChainId: 110,
-  supportsVeBalSync: true,
-  lbps: {
-    collateralTokens: [
-      '0x82af49447d8a07e3bd95bd0d56f35241523fbab1', // WETH
-      '0xaf88d065e77c8cc2239327c5edb3a432268e5831', // USDC
-    ],
-  },
-  hasAura: true,
+  pools: convertHexToLowerCase({}),
 }
 
 export default networkConfig

@@ -9,22 +9,22 @@ import {
 } from './blockExplorer'
 
 test('getBlockExplorerName', () => {
-  expect(getBlockExplorerName(GqlChainValues.Polygon)).toBe('Polygonscan')
+  expect(getBlockExplorerName(GqlChainValues.Base)).toBe('BaseScan')
 })
 
-test('getBlockExplorerName', () => {
-  const gnosisUserAddress = '0x90830ed558f12d826370dc52e9d87947a7f18de9'
+test('getBlockExplorerAddressUrl', () => {
+  const userAddress = '0x90830ed558f12d826370dc52e9d87947a7f18de9'
 
-  expect(getBlockExplorerAddressUrl(gnosisUserAddress, GqlChainValues.Gnosis)).toBe(
-    'https://gnosisscan.io/address/0x90830ed558f12d826370dc52e9d87947a7f18de9'
+  expect(getBlockExplorerAddressUrl(userAddress, GqlChainValues.Arbitrum)).toBe(
+    'https://arbiscan.io/address/0x90830ed558f12d826370dc52e9d87947a7f18de9'
   )
 })
 
-test('getBlockExplorerName', () => {
+test('getBlockExplorerBlockUrl', () => {
   const blockNumber = 12345
 
-  expect(getBlockExplorerBlockUrl(blockNumber, GqlChainValues.Optimism)).toBe(
-    'https://optimistic.etherscan.io/block/12345'
+  expect(getBlockExplorerBlockUrl(blockNumber, GqlChainValues.Avalanche)).toBe(
+    'https://snowscan.xyz/block/12345'
   )
 })
 

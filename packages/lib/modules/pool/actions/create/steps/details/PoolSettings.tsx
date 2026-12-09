@@ -9,7 +9,7 @@ import { validatePoolSettings } from '../../validatePoolCreationForm'
 import { usePoolHooksWhitelist } from './usePoolHooksWhitelist'
 import { useEffect } from 'react'
 import { usePublicClient } from 'wagmi'
-import { reClammPoolAbi } from '@repo/lib/modules/web3/contracts/abi/generated'
+import { hookFlagsAbi } from '@repo/lib/modules/web3/contracts/abi/HookFlagsAbi'
 import { getChainId, isDev } from '@repo/lib/config/app.config'
 import { useUserAccount } from '@repo/lib/modules/web3/UserAccountProvider'
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
@@ -91,7 +91,7 @@ export function PoolSettings() {
 
       const hookFlags = await publicClient.readContract({
         address: address as Address,
-        abi: reClammPoolAbi,
+        abi: hookFlagsAbi,
         functionName: 'getHookFlags',
         args: [],
       })

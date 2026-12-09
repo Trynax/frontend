@@ -7,9 +7,8 @@ import { useDisclosure } from '@chakra-ui/react'
 import { getNetworkConfig } from '@repo/lib/config/app.config'
 import { useNetworkConfig } from '@repo/lib/config/useNetworkConfig'
 import { useMakeVarPersisted } from '@repo/lib/shared/hooks/useMakeVarPersisted'
-import { useVault } from '@repo/lib/shared/hooks/useVault'
 import { LABELS } from '@repo/lib/shared/labels'
-import type { GqlSorSwapType } from '@repo/lib/shared/services/api/generated/graphql'
+import type { GqlChain, GqlSorSwapType } from '@repo/lib/shared/services/api/generated/graphql'
 import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { GqlSorSwapTypeValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { isSameAddress, selectByAddress } from '@repo/lib/shared/utils/addresses'
@@ -34,13 +33,7 @@ import { NativeWrapHandler } from './handlers/NativeWrap.handler'
 import { SwapHandler } from './handlers/Swap.handler'
 import { useSimulateSwapQuery } from './queries/useSimulateSwapQuery'
 import { sanitizeSwapState } from './swap.helpers'
-import {
-  OSwapAction,
-  SdkSimulateSwapResponse,
-  SimulateSwapResponse,
-  SwapAction,
-  SwapState,
-} from './swap.types'
+import { OSwapAction, SimulateSwapResponse, SwapAction, SwapState } from './swap.types'
 import { useIsPoolSwapUrl } from './useIsPoolSwapUrl'
 import { useSwapSteps } from './useSwapSteps'
 import {
@@ -240,7 +233,7 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
     }
   }
 
-  function setSelectedChain(_selectedChain: AppChain) {
+  function setSelectedChain(_selectedChain: GqlChain) {
     const defaultTokenState = getDefaultTokenState(_selectedChain)
     swapStateVar(defaultTokenState)
     resetPriceImpact()
@@ -392,7 +385,7 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
     }
   }
 
-  function getDefaultTokenState(chain: AppChain) {
+  function getDefaultTokenState(chain: GqlChain) {
     const swapState = swapStateVar()
 
     const {
@@ -512,10 +505,7 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
   const validAmountOut =
     isBnParseable(swapState.tokenOut.amount) && bn(swapState.tokenOut.amount).gt(0)
 
-  const protocolVersion =
-    ((simulationQuery.data as SdkSimulateSwapResponse)?.protocolVersion as ProtocolVersion) || 3
-
-  const { vaultAddress } = useVault(protocolVersion)
+  const protocolVersion: ProtocolVersion = 3
 
   const swapAction: SwapAction = useMemo(() => {
     if (isWrapOrUnwrap(swapState.tokenIn.address, swapState.tokenOut.address, selectedChain)) {
@@ -534,7 +524,6 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
   const isWrap = swapAction === 'wrap' || swapAction === 'unwrap'
 
   const { steps, isLoadingSteps } = useSwapSteps({
-    vaultAddress,
     swapState,
     handler,
     simulationQuery,
@@ -577,7 +566,13 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
   }
 
   function setInitialChain(slugChain?: string) {
-    const _chain = (slugChain ? tryGetSupportedChainSlug(slugChain) : undefined) ?? walletChain
+    const supportedWalletChain = supportedNetworks.find(chain => chain === walletChain)
+
+    const _chain =
+      (slugChain ? tryGetSupportedChainSlug(slugChain) : undefined) ??
+      supportedWalletChain ??
+      supportedNetworks[0] ??
+      PROJECT_CONFIG.defaultNetwork
 
     setSelectedChain(_chain)
   }
@@ -657,10 +652,12 @@ export function useSwapLogic({ poolActionableTokens, pool, pathParams }: SwapPro
       selectedChainRef.current
     )
 
+    const matchingWalletChain = supportedNetworks.find(chain => chain === walletChain)
+
     if (action === 'reset') {
       hasInitializedUserChain.current = false
-    } else if (action === 'sync' && supportedNetworks.some(chain => chain === walletChain)) {
-      setSelectedChain(walletChain)
+    } else if (action === 'sync' && matchingWalletChain) {
+      setSelectedChain(matchingWalletChain)
       hasInitializedUserChain.current = true
     } else {
       hasInitializedUserChain.current = true

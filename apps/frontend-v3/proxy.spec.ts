@@ -32,8 +32,6 @@ describe('proxy and instrumentation scanner handling', () => {
       '/pools/ethereum/v3/0x123/add-liquidity',
       '/swap/invalid',
       '/swap/arbitrum/USDC/WETH',
-      '/portfolio/invalid',
-      '/portfolio/sepolia',
     ]) {
       expect(unstable_doesMiddlewareMatch({ config, url: matchedUrl })).toBe(true)
     }
@@ -63,8 +61,6 @@ describe('proxy and instrumentation scanner handling', () => {
       '/swap/invalid',
       '/swap/arbitrum',
       '/swap/polygon/USDC/WETH',
-      '/portfolio/invalid',
-      '/portfolio/arbitrum',
     ]) {
       const response = proxy(new NextRequest(`https://app.frontier.fi${invalidPath}`))
 
@@ -84,7 +80,6 @@ describe('proxy and instrumentation scanner handling', () => {
       '/swap/ethereum',
       '/swap/base/USDC/WETH',
       '/portfolio',
-      '/portfolio/sepolia',
     ]) {
       const response = proxy(new NextRequest(`https://app.frontier.fi${validPath}`))
 

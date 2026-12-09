@@ -24,7 +24,6 @@ describe('useHydratePoolCreationForm', () => {
 
     ;(useUninitializedPool as ReturnType<typeof vi.fn>).mockReturnValue({
       poolFormData: null,
-      autoRangeFormData: null,
       eclpFormData: null,
       isLoadingPool: false,
       shouldHydratePoolCreationForm: false,
@@ -35,7 +34,6 @@ describe('useHydratePoolCreationForm', () => {
     ;(usePoolCreationForm as ReturnType<typeof vi.fn>).mockReturnValue({
       poolCreationForm: { reset: vi.fn() },
       setPoolAddress,
-      autoRangeConfigForm: { reset: vi.fn() },
       eclpConfigForm: { reset: vi.fn() },
       goToLastStep: vi.fn(),
     })
@@ -49,11 +47,9 @@ describe('useHydratePoolCreationForm', () => {
     const { usePoolCreationForm } = await import('./PoolCreationFormProvider')
 
     const mockPoolFormData = { name: 'Test Pool', symbol: 'TEST' }
-    const mockAutoRangeFormData = { initialTargetPrice: '100' }
     const mockEclpFormData = { alpha: '1.5' }
 
     const poolCreationFormReset = vi.fn()
-    const autoRangeConfigFormReset = vi.fn()
     const eclpConfigFormReset = vi.fn()
     const setPoolAddress = vi.fn()
 
@@ -61,7 +57,6 @@ describe('useHydratePoolCreationForm', () => {
 
     ;(useUninitializedPool as ReturnType<typeof vi.fn>).mockReturnValue({
       poolFormData: mockPoolFormData,
-      autoRangeFormData: mockAutoRangeFormData,
       eclpFormData: mockEclpFormData,
       isLoadingPool: false,
       shouldHydratePoolCreationForm: true,
@@ -72,7 +67,6 @@ describe('useHydratePoolCreationForm', () => {
     ;(usePoolCreationForm as ReturnType<typeof vi.fn>).mockReturnValue({
       poolCreationForm: { reset: poolCreationFormReset },
       setPoolAddress,
-      autoRangeConfigForm: { reset: autoRangeConfigFormReset },
       eclpConfigForm: { reset: eclpConfigFormReset },
       goToLastStep,
     })
@@ -81,7 +75,6 @@ describe('useHydratePoolCreationForm', () => {
     await waitFor(() => expect(poolCreationFormReset).toHaveBeenCalled())
 
     expect(poolCreationFormReset).toHaveBeenCalledWith(mockPoolFormData)
-    expect(autoRangeConfigFormReset).toHaveBeenCalledWith(mockAutoRangeFormData)
     expect(eclpConfigFormReset).toHaveBeenCalledWith(mockEclpFormData)
     expect(setPoolAddress).toHaveBeenCalledWith('0xpoolAddress123')
     expect(goToLastStep).toHaveBeenCalled()
@@ -95,7 +88,6 @@ describe('useHydratePoolCreationForm', () => {
 
     ;(useUninitializedPool as ReturnType<typeof vi.fn>).mockReturnValue({
       poolFormData: { name: 'Test' },
-      autoRangeFormData: null,
       eclpFormData: null,
       isLoadingPool: true,
       shouldHydratePoolCreationForm: true,
@@ -106,7 +98,6 @@ describe('useHydratePoolCreationForm', () => {
     ;(usePoolCreationForm as ReturnType<typeof vi.fn>).mockReturnValue({
       poolCreationForm: { reset: poolCreationFormReset },
       setPoolAddress: vi.fn(),
-      autoRangeConfigForm: { reset: vi.fn() },
       eclpConfigForm: { reset: vi.fn() },
       goToLastStep: vi.fn(),
     })
@@ -127,14 +118,12 @@ describe('useHydratePoolCreationForm', () => {
     ;(usePoolCreationForm as ReturnType<typeof vi.fn>).mockReturnValue({
       poolCreationForm: { reset: poolCreationFormReset },
       setPoolAddress,
-      autoRangeConfigForm: { reset: vi.fn() },
       eclpConfigForm: { reset: vi.fn() },
       goToLastStep,
     })
 
     const mockImpl = vi.fn(() => ({
       poolFormData: { name: 'Test' },
-      autoRangeFormData: null,
       eclpFormData: null,
       isLoadingPool: false,
       shouldHydratePoolCreationForm: false,
@@ -149,7 +138,6 @@ describe('useHydratePoolCreationForm', () => {
 
     mockImpl.mockReturnValueOnce({
       poolFormData: { name: 'Test' },
-      autoRangeFormData: null,
       eclpFormData: null,
       isLoadingPool: false,
       shouldHydratePoolCreationForm: true,

@@ -18,7 +18,6 @@ const networkConfig: NetworkConfig = {
   },
   tokens: {
     addresses: {
-      bal: '0x4158734d47fc9692176b5085e0f52ee0da5d47f1',
       wNativeAsset: '0x4200000000000000000000000000000000000006',
     },
     nativeAsset: {
@@ -46,30 +45,15 @@ const networkConfig: NetworkConfig = {
   contracts: {
     multicall2: '0xca11bde05977b3631167028862be2a173976ca11',
     balancer: {
-      vaultV2: '0xBA12222222228d8Ba445958a75a0704d566BF2C8',
       vaultV3: AddressProvider.Vault(chainId),
-      relayerV6: '0x7C3C773C878d2238a9b64d8CEE02377BF07ED06a',
-      minter: '0x0c5538098EBe88175078972F514C9e101D325D4F',
       vaultAdminV3: AddressProvider.VaultAdmin(chainId),
       router: AddressProvider.Router(chainId),
       batchRouter: AddressProvider.BatchRouter(chainId),
       compositeLiquidityRouterBoosted: AddressProvider.CompositeLiquidityRouter(chainId),
-      bCoWFactory: undefined,
     },
-    veDelegationProxy: '0xD87F44Df0159DC78029AB9CA7D7e57E7249F5ACD',
     permit2: PERMIT2[chainId],
-    merkl: {
-      claims: '0x3Ef3D8bA38EBe18DB133cEc108f4D14CE00Dd9Ae',
-    },
   },
-  pools: convertHexToLowerCase({ issues: {}, supportsNestedActions: false }),
-  layerZeroChainId: 184,
-  lbps: {
-    collateralTokens: [
-      '0x4200000000000000000000000000000000000006', // WETH
-      '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', // USDC
-    ],
-  },
+  pools: convertHexToLowerCase({ supportsNestedActions: false }),
 }
 
 export default networkConfig

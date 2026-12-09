@@ -3,7 +3,7 @@ import SafeAppsSDK, {
   GatewayTransactionDetails,
   TransactionStatus as SafeTransactionStatus,
 } from '@safe-global/safe-apps-sdk'
-import { arbitrum, avalanche, base, gnosis, mainnet, optimism, polygon, sepolia } from 'viem/chains'
+import { arbitrum, avalanche, base, mainnet, sepolia } from 'viem/chains'
 import { SafeAppTx, TransactionState, TxCall } from '../lib'
 import { Address } from 'viem'
 import { TransactionStatus as BalancerTransactionStatus } from '@repo/lib/modules/transactions/RecentTransactionsProvider'
@@ -26,11 +26,8 @@ export function getSafeAppsSdk(): SafeAppsSDK {
 
 const SAFE_CHAIN_PREFIX: Record<SupportedChainId, string> = {
   [mainnet.id]: 'eth',
-  [gnosis.id]: 'gno',
   [sepolia.id]: 'sep',
   [arbitrum.id]: 'arb',
-  [polygon.id]: 'matic',
-  [optimism.id]: 'oeth',
   [base.id]: 'base',
   [avalanche.id]: 'avax',
 }

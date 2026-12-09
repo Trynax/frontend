@@ -4,7 +4,6 @@ import { AddLiquidityProvider } from '@repo/lib/modules/pool/actions/add-liquidi
 import { RemoveLiquidityProvider } from '@repo/lib/modules/pool/actions/remove-liquidity/RemoveLiquidityProvider'
 import { BaseVariant } from '@repo/lib/modules/pool/pool.types'
 import { PoolProvider } from '@repo/lib/modules/pool/PoolProvider'
-import { RelayerSignatureProvider } from '@repo/lib/modules/relayer/RelayerSignatureProvider'
 import { TokenInputsValidationProvider } from '@repo/lib/modules/tokens/TokenInputsValidationProvider'
 import { TokensProvider } from '@repo/lib/modules/tokens/TokensProvider'
 import { RecentTransactionsProvider } from '@repo/lib/modules/transactions/RecentTransactionsProvider'
@@ -108,13 +107,11 @@ export async function waitForLoadedUseQuery(hookResult: { current: { loading: bo
 export function DefaultAddLiquidityTestProvider({ children }: PropsWithChildren) {
   return (
     <PriceImpactProvider>
-      <RelayerSignatureProvider>
-        <Permit2SignatureProvider>
-          <TokenInputsValidationProvider>
-            <AddLiquidityProvider>{children}</AddLiquidityProvider>
-          </TokenInputsValidationProvider>
-        </Permit2SignatureProvider>
-      </RelayerSignatureProvider>
+      <Permit2SignatureProvider>
+        <TokenInputsValidationProvider>
+          <AddLiquidityProvider>{children}</AddLiquidityProvider>
+        </TokenInputsValidationProvider>
+      </Permit2SignatureProvider>
     </PriceImpactProvider>
   )
 }
@@ -122,9 +119,7 @@ export function DefaultAddLiquidityTestProvider({ children }: PropsWithChildren)
 export function DefaultRemoveLiquidityTestProvider({ children }: PropsWithChildren) {
   return (
     <PriceImpactProvider>
-      <RelayerSignatureProvider>
-        <RemoveLiquidityProvider>{children}</RemoveLiquidityProvider>
-      </RelayerSignatureProvider>
+      <RemoveLiquidityProvider>{children}</RemoveLiquidityProvider>
     </PriceImpactProvider>
   )
 }
@@ -137,21 +132,19 @@ export const buildDefaultPoolTestProvider = (
   function ({ children }: PropsWithChildren) {
     return (
       <TransactionStateProvider>
-        <RelayerSignatureProvider>
-          <PermitSignatureProvider>
-            <PoolProvider
-              chain={pool.chain}
-              data={{
-                __typename: 'Query',
-                pool,
-              }}
-              id={pool.id}
-              variant={BaseVariant.v2}
-            >
-              <LiquidityProviderWrapper>{children}</LiquidityProviderWrapper>
-            </PoolProvider>
-          </PermitSignatureProvider>
-        </RelayerSignatureProvider>
+        <PermitSignatureProvider>
+          <PoolProvider
+            chain={pool.chain}
+            data={{
+              __typename: 'Query',
+              pool,
+            }}
+            id={pool.id}
+            variant={BaseVariant.v3}
+          >
+            <LiquidityProviderWrapper>{children}</LiquidityProviderWrapper>
+          </PoolProvider>
+        </PermitSignatureProvider>
       </TransactionStateProvider>
     )
   }

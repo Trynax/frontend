@@ -20,10 +20,6 @@ vi.mock('../tokens/approvals/permit2/Permit2SignatureProvider', () => ({
   Permit2SignatureProvider: ({ children }: { children: React.ReactNode }) => children,
 }))
 
-vi.mock('@repo/lib/modules/relayer/RelayerSignatureProvider', () => ({
-  RelayerSignatureProvider: ({ children }: { children: React.ReactNode }) => children,
-}))
-
 vi.mock('@repo/lib/modules/tokens/TokenInputsValidationProvider', () => ({
   TokenInputsValidationProvider: ({ children }: { children: React.ReactNode }) => children,
 }))

@@ -23,7 +23,7 @@ vi.mock('next/navigation', async importOriginal => {
     // @ts-expect-error - Mocking next router
     ...actual,
     useParams: () => {
-      return { variant: 'v2' }
+      return { variant: 'v3' }
     },
     usePathname: () => {
       return 'testPathName'

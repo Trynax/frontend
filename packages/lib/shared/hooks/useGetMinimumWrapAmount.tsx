@@ -2,7 +2,7 @@
 
 import { getChainId, getNetworkConfig } from '@repo/lib/config/app.config'
 import { useReadContract } from 'wagmi'
-import { vaultAdminAbi } from '@repo/lib/modules/web3/contracts/abi/generated'
+import { vaultAdminAbi_V3 } from '@frontier-fi/sdk'
 import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
 
 export function useGetMinimumWrapAmount(chain: GqlChain) {
@@ -11,7 +11,7 @@ export function useGetMinimumWrapAmount(chain: GqlChain) {
 
   const query = useReadContract({
     chainId,
-    abi: vaultAdminAbi,
+    abi: vaultAdminAbi_V3,
     address: config.contracts.balancer.vaultAdminV3,
     functionName: 'getMinimumWrapAmount',
   })

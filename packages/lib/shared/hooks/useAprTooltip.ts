@@ -2,11 +2,7 @@ import { useColorModeValue } from '@chakra-ui/react'
 import type { GqlPoolAprItem, GqlPoolTokenDetail } from '../services/api/graphql-derived-types'
 import type { GqlPoolAprItemType } from '@repo/lib/shared/services/api/generated/graphql'
 import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
-import {
-  GqlChainValues,
-  GqlHookTypeValues,
-  GqlPoolAprItemTypeValues,
-} from '../services/api/graphql-enums'
+import { GqlChainValues, GqlPoolAprItemTypeValues } from '../services/api/graphql-enums'
 import { bn } from '../utils/numbers'
 import type BigNumber from 'bignumber.js'
 
@@ -34,16 +30,8 @@ const quantAMMTooltipText =
 const fuulTooltipText =
   'Fuul is a platform that powers 3rd party incentive campaigns that stack on top of regular Frontier Finance LP yield. Claim your incentives on Hypurr.fi'
 
-// Legacy hook type labels (Frontier API only exposes UNKNOWN)
-export type SupportedHookType =
-  typeof GqlHookTypeValues.MevTax | typeof GqlHookTypeValues.StableSurge
-
-export const dynamicSwapFeesTooltipText: Record<SupportedHookType, string> = {
-  [GqlHookTypeValues.MevTax]:
-    'The MEV captured and shared to all LPs proportionately by the ‘MEV Capture’ hook used in this pool.',
-  [GqlHookTypeValues.StableSurge]:
-    'Additional swap fees from the directional fee StableSurge hook that dynamically adjusts to protect stable-asset pegs during volatility. These fees auto-compound and are shared with LPs proportionately.',
-}
+// Frontier API only exposes GqlHookType = 'UNKNOWN'
+export const dynamicSwapFeesTooltipText: Partial<Record<string, string>> = {}
 
 const MERKL_OPPORTUNITY_ID_REGEX = /-merkl-(\d+)$/
 
@@ -61,10 +49,7 @@ const AAVE_MARKET_NAME_BY_CHAIN: Partial<Record<AppChain, string>> = {
   [GqlChainValues.Monad]: 'proto_monad_v3',
   [GqlChainValues.Sepolia]: 'proto_sepolia_v3',
   [GqlChainValues.Arbitrum]: 'proto_arbitrum_v3',
-  [GqlChainValues.Optimism]: 'proto_optimism_v3',
-  [GqlChainValues.Polygon]: 'proto_polygon_v3',
   [GqlChainValues.Avalanche]: 'proto_avalanche_v3',
-  [GqlChainValues.Gnosis]: 'proto_gnosis_v3',
 }
 
 const AAVE_PRO_HUBS_BY_CHAIN: Partial<
@@ -121,10 +106,7 @@ const EULER_NETWORK_BY_CHAIN: Partial<Record<AppChain, string>> = {
   [GqlChainValues.Base]: 'base',
   [GqlChainValues.Monad]: 'monad',
   [GqlChainValues.Arbitrum]: 'arbitrum',
-  [GqlChainValues.Optimism]: 'optimism',
-  [GqlChainValues.Polygon]: 'polygon',
   [GqlChainValues.Avalanche]: 'avalanche',
-  [GqlChainValues.Gnosis]: 'gnosis',
 }
 
 export function getYieldBearingTokenUrl({
