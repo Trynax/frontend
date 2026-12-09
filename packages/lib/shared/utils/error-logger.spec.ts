@@ -62,8 +62,9 @@ describe('error-logger', () => {
       expect(getCriticalFlow('https://app.frontier.fi/create/ethereum')).toBe('create')
     })
 
-    it('returns undefined for non-critical URLs', () => {
+    it('returns undefined for non-critical URLs and ignores flow keywords in query/hash', () => {
       expect(getCriticalFlow('https://app.frontier.fi/pools')).toBeUndefined()
+      expect(getCriticalFlow('https://app.frontier.fi/pools?tab=swap#create')).toBeUndefined()
       expect(getCriticalFlow(undefined)).toBeUndefined()
     })
   })
@@ -435,6 +436,322 @@ describe('error-logger', () => {
       )
 
       expect(globalLimited.status).toBe(429)
+    })
+
+    it('uses the rightmost x-forwarded-for IP when do-connecting-ip is absent', async () => {
+      process.env.ALLOWED_ORIGINS = ALLOWED_ORIGIN
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      // Varying leftmost forwarded entries still resolve to the rightmost proxy IP
+      for (let i = 0; i < 20; i += 1) {
+        const res = await handleClientErrorLogRequest(
+          createValidLogRequest(
+            { category: 'window-error', message: `xff-${i}` },
+            { 'x-forwarded-for': `10.0.0.${i}, 203.0.113.77` }
+          )
+        )
+
+        expect(res.status).toBe(204)
+      }
+
+      const limited = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          { category: 'window-error', message: 'xff-overflow' },
+          { 'x-forwarded-for': '10.0.0.99, 203.0.113.77' }
+        )
+      )
+
+      expect(limited.status).toBe(429)
+    })
+
+    it('deduplicates identical client errors per IP for 60s without re-logging and returns 204', async () => {
+      vi.useFakeTimers()
+      process.env.ALLOWED_ORIGINS = ALLOWED_ORIGIN
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      const payload = {
+        category: 'react-query',
+        errorName: 'ContractFunctionExecutionError',
+        fingerprint: 'SwapLimit',
+        flow: 'swap',
+        url: 'https://app.frontier.fi/swap/ethereum/ETH/USDC',
+        message: 'Execution reverted: SwapLimit(100, 90)',
+      }
+
+      // First hit from IP A -> logs
+      expect(
+        (
+          await handleClientErrorLogRequest(
+            createValidLogRequest(payload, { 'do-connecting-ip': '203.0.113.1' })
+          )
+        ).status
+      ).toBe(204)
+
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+
+      // Duplicate hit from IP A within 60s -> returns 204 without logging
+      expect(
+        (
+          await handleClientErrorLogRequest(
+            createValidLogRequest(payload, { 'do-connecting-ip': '203.0.113.1' })
+          )
+        ).status
+      ).toBe(204)
+
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+
+      // Same payload from IP B -> logs
+      expect(
+        (
+          await handleClientErrorLogRequest(
+            createValidLogRequest(payload, { 'do-connecting-ip': '203.0.113.2' })
+          )
+        ).status
+      ).toBe(204)
+
+      expect(errorSpy).toHaveBeenCalledTimes(2)
+
+      // After 60s window expires -> IP A logs again
+      vi.advanceTimersByTime(60_001)
+
+      expect(
+        (
+          await handleClientErrorLogRequest(
+            createValidLogRequest(payload, { 'do-connecting-ip': '203.0.113.1' })
+          )
+        ).status
+      ).toBe(204)
+
+      expect(errorSpy).toHaveBeenCalledTimes(3)
+    })
+
+    it('caps fatal and error-boundary errors to 1 level:error per IP per 10m and downgrades repeats to level:warn and severity:warn', async () => {
+      vi.useFakeTimers()
+      process.env.ALLOWED_ORIGINS = ALLOWED_ORIGIN
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      // 1st fatal error from IP A -> level: error, severity: fatal
+      const firstRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'swap',
+            url: 'https://app.frontier.fi/swap/ethereum/ETH/USDC',
+            message: 'Fatal swap error 1',
+          },
+          { 'do-connecting-ip': '203.0.113.50' }
+        )
+      )
+
+      expect(firstRes.status).toBe(204)
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(warnSpy).toHaveBeenCalledTimes(0)
+
+      expect(JSON.parse(errorSpy.mock.calls[0]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'fatal',
+        flow: 'swap',
+      })
+
+      // 2nd distinct fatal error from IP A within 10m -> downgraded to level: warn AND severity: warn
+      const secondRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'swap',
+            url: 'https://app.frontier.fi/swap/ethereum/ETH/USDC',
+            message: 'Fatal swap error 2',
+          },
+          { 'do-connecting-ip': '203.0.113.50' }
+        )
+      )
+
+      expect(secondRes.status).toBe(204)
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+
+      expect(JSON.parse(warnSpy.mock.calls[0]?.[0] as string)).toMatchObject({
+        level: 'warn',
+        severity: 'warn',
+        flow: 'swap',
+        message: 'Fatal swap error 2',
+      })
+
+      // 3rd high-severity hit (error-boundary crash) from IP A within 10m -> also downgraded to level: warn, severity: warn
+      const crashRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'error-boundary',
+            url: 'https://app.frontier.fi/pools',
+            message: 'Boundary crash from same IP',
+          },
+          { 'do-connecting-ip': '203.0.113.50' }
+        )
+      )
+
+      expect(crashRes.status).toBe(204)
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(warnSpy).toHaveBeenCalledTimes(2)
+
+      expect(JSON.parse(warnSpy.mock.calls[1]?.[0] as string)).toMatchObject({
+        level: 'warn',
+        severity: 'warn',
+        category: 'error-boundary',
+      })
+
+      // Distinct IP B -> still logs its 1st error-boundary crash at level: error
+      const otherIpRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'global-error-boundary',
+            url: 'https://app.frontier.fi/pools',
+            message: 'Global boundary crash from IP B',
+          },
+          { 'do-connecting-ip': '203.0.113.51' }
+        )
+      )
+
+      expect(otherIpRes.status).toBe(204)
+      expect(errorSpy).toHaveBeenCalledTimes(2)
+
+      expect(JSON.parse(errorSpy.mock.calls[1]?.[0] as string)).toMatchObject({
+        level: 'error',
+        category: 'global-error-boundary',
+      })
+
+      // After 10m window expires -> IP A logs at level: error again
+      vi.advanceTimersByTime(10 * 60_000 + 1)
+
+      const afterWindowRes = await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'swap',
+            url: 'https://app.frontier.fi/swap/ethereum/ETH/USDC',
+            message: 'Fatal swap error after 10m',
+          },
+          { 'do-connecting-ip': '203.0.113.50' }
+        )
+      )
+
+      expect(afterWindowRes.status).toBe(204)
+      expect(errorSpy).toHaveBeenCalledTimes(3)
+
+      expect(JSON.parse(errorSpy.mock.calls[2]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'fatal',
+      })
+    })
+
+    it('validates url, flow, and severity server-side and downgrades unmatched or no-path fatals', async () => {
+      process.env.ALLOWED_ORIGINS = ALLOWED_ORIGIN
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      // 1. Missing url -> drop flow, downgrade fatal to error
+      await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'swap',
+            message: 'missing url fatal',
+          },
+          { 'do-connecting-ip': '198.51.100.1' }
+        )
+      )
+
+      expect(JSON.parse(errorSpy.mock.calls[0]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'error',
+        message: 'missing url fatal',
+      })
+
+      expect(JSON.parse(errorSpy.mock.calls[0]?.[0] as string).flow).toBeUndefined()
+
+      // 2. Foreign origin url -> drop flow, downgrade fatal to error
+      await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'swap',
+            url: 'https://other.example.com/swap/ethereum',
+            message: 'foreign url fatal',
+          },
+          { 'do-connecting-ip': '198.51.100.2' }
+        )
+      )
+
+      expect(JSON.parse(errorSpy.mock.calls[1]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'error',
+      })
+
+      expect(JSON.parse(errorSpy.mock.calls[1]?.[0] as string).flow).toBeUndefined()
+
+      // 3. Allowed origin url whose path does not match claimed flow -> drop flow, downgrade fatal
+      await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'swap',
+            url: 'https://app.frontier.fi/pools',
+            message: 'mismatched flow fatal',
+          },
+          { 'do-connecting-ip': '198.51.100.3' }
+        )
+      )
+
+      expect(JSON.parse(errorSpy.mock.calls[2]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'error',
+      })
+
+      expect(JSON.parse(errorSpy.mock.calls[2]?.[0] as string).flow).toBeUndefined()
+
+      // 4. Allowed origin critical flow with swap-no-paths error -> keep flow, downgrade fatal to error
+      await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'react-query',
+            severity: 'fatal',
+            flow: 'swap',
+            url: 'https://app.frontier.fi/swap/ethereum/ETH/USDC',
+            message: 'Must contain at least 1 path.',
+          },
+          { 'do-connecting-ip': '198.51.100.4' }
+        )
+      )
+
+      expect(JSON.parse(errorSpy.mock.calls[3]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'error',
+        flow: 'swap',
+      })
+
+      // 5. Legitimate tx-receipt-timeout fatal on non-flow allowed-origin page -> remains fatal
+      await handleClientErrorLogRequest(
+        createValidLogRequest(
+          {
+            category: 'tx-receipt-timeout',
+            severity: 'fatal',
+            url: 'https://app.frontier.fi/pools',
+            message: 'Timed out waiting for receipt',
+          },
+          { 'do-connecting-ip': '198.51.100.5' }
+        )
+      )
+
+      expect(JSON.parse(errorSpy.mock.calls[4]?.[0] as string)).toMatchObject({
+        level: 'error',
+        severity: 'fatal',
+        category: 'tx-receipt-timeout',
+      })
     })
   })
 })

@@ -2,12 +2,17 @@ import { PoolStateWithBalances, PoolStateWithUnderlyingBalances } from '@frontie
 import { Address, encodeAbiParameters, encodeEventTopics, erc20Abi, Log, parseUnits } from 'viem'
 import { describe, expect, it } from 'vitest'
 import {
+  buildStableLegRatioKey,
+  calcZapBptValueDelta,
   calcZapSwapPriceImpact,
   computeSplit,
   extractProportionalBalances,
+  formatZapValueDelta,
   getReceivedAmounts,
+  getZapBptValueDeltaColor,
   getZapPriceImpactLevel,
   hasZapPriceImpactEscalated,
+  hasZapSplitConverged,
   subtractSlippage,
   toProportionalHumanAmountsIn,
 } from './zap.helpers'
@@ -222,5 +227,87 @@ describe('getZapPriceImpactLevel & hasZapPriceImpactEscalated', () => {
     expect(hasZapPriceImpactEscalated('high', undefined)).toBe(true)
     expect(hasZapPriceImpactEscalated('max', undefined)).toBe(false)
     expect(hasZapPriceImpactEscalated('unknown', 0.25)).toBe(false)
+  })
+})
+
+describe('buildStableLegRatioKey', () => {
+  it('ignores dust balance drifts and uniform TVL scaling while reacting to >= 0.1% ratio shifts', () => {
+    const base = buildStableLegRatioKey([
+      { tokenAddress: tokenA, proportionalAmount: 100 },
+      { tokenAddress: tokenB, proportionalAmount: 200 },
+    ])
+
+    // 0.000004 dust drift stays in the exact same bucket
+    const withDustDrift = buildStableLegRatioKey([
+      { tokenAddress: tokenA, proportionalAmount: 100 },
+      { tokenAddress: tokenB, proportionalAmount: 200.000004 },
+    ])
+
+    // Uniform 2x TVL scaling preserves ratios identically
+    const uniformlyScaled = buildStableLegRatioKey([
+      { tokenAddress: tokenA, proportionalAmount: 200 },
+      { tokenAddress: tokenB, proportionalAmount: 400 },
+    ])
+
+    // 0.5% relative ratio shift crosses into a new bucket
+    const shifted = buildStableLegRatioKey([
+      { tokenAddress: tokenA, proportionalAmount: 100 },
+      { tokenAddress: tokenB, proportionalAmount: 201 },
+    ])
+
+    expect(withDustDrift).toBe(base)
+    expect(uniformlyScaled).toBe(base)
+    expect(shifted).not.toBe(base)
+  })
+
+  it('handles extreme cross-token scales (WBTC vs meme tokens) without collapsing to zero', () => {
+    const keyA = buildStableLegRatioKey([
+      { tokenAddress: tokenA, proportionalAmount: 5_000_000_000 },
+      { tokenAddress: tokenB, proportionalAmount: 0.0005 },
+    ])
+
+    const keyB = buildStableLegRatioKey([
+      { tokenAddress: tokenA, proportionalAmount: 5_000_000_000 },
+      { tokenAddress: tokenB, proportionalAmount: 0.00055 },
+    ])
+
+    expect(keyA).not.toBe(keyB)
+    expect(keyA).not.toContain('NaN')
+    expect(keyA).not.toContain('Infinity')
+  })
+})
+
+describe('hasZapSplitConverged', () => {
+  it('returns true within 0.5% across every leg and false when any leg (including direct) diverges', () => {
+    expect(hasZapSplitConverged([500_000n, 500_000n], [500_000n, 500_000n])).toBe(true)
+    expect(hasZapSplitConverged([500_000n, 500_000n], [498_000n, 502_000n])).toBe(true) // 0.4%
+    expect(hasZapSplitConverged([500_000n, 500_000n], [497_000n, 503_000n])).toBe(false) // 0.6%
+
+    // Tiny direct leg (1%) shifts 40% when swap leg (99%) shifts 0.4% -> must NOT skip Pass 2
+    expect(hasZapSplitConverged([10_000n, 990_000n], [6_000n, 994_000n])).toBe(false)
+    expect(hasZapSplitConverged([], [])).toBe(false)
+  })
+})
+
+describe('calcZapBptValueDelta, formatZapValueDelta & getZapBptValueDeltaColor', () => {
+  it('computes signed fractional delta and guards missing/non-positive USD values', () => {
+    expect(calcZapBptValueDelta(989.77, 999.84)).toBeCloseTo(-0.01007, 4)
+    expect(calcZapBptValueDelta(1002, 1000)).toBeCloseTo(0.002, 6)
+    expect(calcZapBptValueDelta(undefined, 1000)).toBeUndefined()
+    expect(calcZapBptValueDelta(0, 1000)).toBeUndefined()
+    expect(calcZapBptValueDelta(990, 0)).toBeUndefined()
+  })
+
+  it('formats negative, positive, tiny, and zero deltas cleanly without dropping negative signs', () => {
+    expect(formatZapValueDelta(-0.01007)).toBe('-1.01%')
+    expect(formatZapValueDelta(0.0025)).toBe('+0.25%')
+    expect(formatZapValueDelta(-0.00004)).toBe('-<0.01%')
+    expect(formatZapValueDelta(0)).toBe('0.00%')
+  })
+
+  it('maps delta severity to neutral, warning, and error color tokens', () => {
+    expect(getZapBptValueDeltaColor(-0.01)).toBe('font.secondary')
+    expect(getZapBptValueDeltaColor(-0.025)).toBe('font.warning')
+    expect(getZapBptValueDeltaColor(-0.06)).toBe('font.error')
   })
 })

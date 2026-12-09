@@ -8,6 +8,26 @@ const MAX_OBJECT_DEPTH = 8
 const LONG_HEX_REGEX = /0x[0-9a-fA-F]{130,}/g
 const DRPC_PATH_SECRET_REGEX = /(https?:\/\/[^/\s]*drpc\.(?:live|org)\/[^/\s?#]+\/)[^/\s?#"']+/gi
 
+const ANSI_ESCAPE_REGEX = new RegExp(
+  [
+    // OSC (Operating System Command): ESC ] ... BEL/ST or 8-bit 0x9d ... ST
+    '(?:\\u001b\\]|\\u009d)[^\\u0007\\u001b\\u009c]*(?:\\u0007|\\u001b\\\\|\\u009c)?',
+    // DCS / SOS / PM / APC strings terminated by ST
+    '(?:\\u001b[PX^_]|[\\u0090\\u0098\\u009e\\u009f])[^\\u001b\\u009c]*(?:\\u001b\\\\|\\u009c)?',
+    // CSI (Control Sequence Introducer): ESC [ ... final byte or 8-bit 0x9b
+    '(?:\\u001b\\[|\\u009b)[0-?]*[ -/]*[@-~]',
+    // Remaining 2-byte / intermediate ESC sequences
+    '\\u001b[ -/]*[@-~]',
+  ].join('|'),
+  'g'
+)
+
+// C0/C1 control characters excluding \t (0x09), \n (0x0a), and \r (0x0d).
+// eslint-disable-next-line no-control-regex
+const NON_WHITESPACE_CONTROL_CHARS_REGEX = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g
+
+const INLINE_WHITESPACE_CONTROL_REGEX = /[\r\n\t]+/g
+
 const RESERVED_ROOT_KEYS = new Set(['syslog', 'dt', 'platform', 'appname'])
 const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -64,7 +84,7 @@ const KNOWN_ORDERED_KEYS = new Set<string>([...PRIORITY_KEYS, ...TAIL_DIAGNOSTIC
 export type ServerLogLevel = 'error' | 'warn' | 'info' | 'debug'
 
 export type ServerLogSource =
-  'client' | 'graphql-proxy' | 'rpc-proxy' | 'nextjs-server' | 'image-proxy'
+  'client' | 'graphql-proxy' | 'rpc-proxy' | 'kyber-proxy' | 'nextjs-server' | 'image-proxy'
 
 export type ServerLogEvent = {
   level: ServerLogLevel
@@ -106,17 +126,36 @@ export function truncateLongHex(value: string): string {
 
 export function stripServerSecrets(value: string): string {
   const drpcKey = process.env.DRPC_API_KEY
+  const kyberKey = process.env.KYBER_API_KEY
   let sanitized = value.replace(DRPC_PATH_SECRET_REGEX, '$1[REDACTED]')
 
   if (drpcKey && drpcKey.length > 0) {
     sanitized = sanitized.replaceAll(drpcKey, '[REDACTED]')
   }
 
+  if (kyberKey && kyberKey.length > 0) {
+    sanitized = sanitized.replaceAll(kyberKey, '[REDACTED]')
+  }
+
   return sanitized
 }
 
+export function stripAnsiAndControlChars(value: string): string {
+  return value
+    .replace(ANSI_ESCAPE_REGEX, '')
+    .replace(NON_WHITESPACE_CONTROL_CHARS_REGEX, '')
+    .replace(INLINE_WHITESPACE_CONTROL_REGEX, ' ')
+}
+
+function stripStackAnsiAndControlChars(stack: string): string {
+  return stack
+    .replace(ANSI_ESCAPE_REGEX, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(NON_WHITESPACE_CONTROL_CHARS_REGEX, '')
+}
+
 function sanitizeStringLeaf(value: string): string {
-  const cleaned = truncateLongHex(stripServerSecrets(value))
+  const cleaned = truncateLongHex(stripServerSecrets(stripAnsiAndControlChars(value)))
 
   if (cleaned.length <= MAX_STRING_LEAF_CHARS) return cleaned
 
@@ -124,7 +163,7 @@ function sanitizeStringLeaf(value: string): string {
 }
 
 export function sanitizeStack(stack: string): string {
-  const cleaned = truncateLongHex(stripServerSecrets(stack))
+  const cleaned = truncateLongHex(stripServerSecrets(stripStackAnsiAndControlChars(stack)))
   const topLines = cleaned.split('\n').slice(0, MAX_STACK_LINES).join('\n')
 
   if (topLines.length <= MAX_STACK_CHARS) return topLines
@@ -182,10 +221,13 @@ function sanitizeValue(value: unknown, ancestors: WeakSet<object>, depth = 0): u
     const sanitizedObject: Record<string, unknown> = {}
 
     for (const [key, nestedVal] of Object.entries(value as Record<string, unknown>)) {
-      if (UNSAFE_OBJECT_KEYS.has(key) || nestedVal === undefined) continue
+      if (nestedVal === undefined) continue
 
-      sanitizedObject[key] =
-        key === 'stack' && typeof nestedVal === 'string'
+      const sanitizedKey = stripAnsiAndControlChars(key)
+      if (!sanitizedKey || UNSAFE_OBJECT_KEYS.has(sanitizedKey)) continue
+
+      sanitizedObject[sanitizedKey] =
+        sanitizedKey === 'stack' && typeof nestedVal === 'string'
           ? sanitizeStack(nestedVal)
           : sanitizeValue(nestedVal, ancestors, depth + 1)
     }

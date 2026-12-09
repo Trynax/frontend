@@ -44,6 +44,7 @@ import { Address, formatUnits } from 'viem'
 import { AddLiquidityPotentialWeeklyYield } from '../form/AddLiquidityPotentialWeeklyYield'
 import { PoolRiskAcknowledgements } from '../form/PoolRiskAcknowledgements'
 import { useZap } from './useZap'
+import { formatZapValueDelta, getZapBptValueDeltaColor } from './zap.helpers'
 import { ZapModal } from './ZapModal'
 
 /**
@@ -125,6 +126,7 @@ function ZapFormTabContent({
     amountInUsd,
     bptOutHuman,
     bptOutUsd,
+    bptOutValueDelta,
     swapPriceImpact,
     isSwapConfirmedBeforeAdd,
   } = zap
@@ -319,16 +321,36 @@ function ZapFormTabContent({
               {(addSimulationQuery.isLoading && !bptOutHuman) || isQuoting ? (
                 <Skeleton h="5" w="24" />
               ) : (
-                <Text fontSize="sm" fontWeight="medium">
-                  {bptOutHuman ? fNum('token', bptOutHuman) : '-'}
-                  {bptOutUsd ? ` (${toCurrency(bptOutUsd)})` : ''}
-                </Text>
+                <Tooltip
+                  isDisabled={bptOutValueDelta === undefined}
+                  label={`Minimum LP value after swap impact plus your ${fNum('slippage', slippage)} slippage buffer on swaps and proportional deposit. Any unspent remainder stays in your wallet.`}
+                >
+                  <Text fontSize="sm" fontWeight="medium">
+                    {bptOutHuman ? fNum('token', bptOutHuman) : '-'}
+                    {bptOutUsd ? (
+                      <>
+                        {' ('}
+                        {toCurrency(bptOutUsd)}
+                        {bptOutValueDelta !== undefined && (
+                          <>
+                            {', '}
+                            <Text as="span" color={getZapBptValueDeltaColor(bptOutValueDelta)}>
+                              {formatZapValueDelta(bptOutValueDelta)}
+                            </Text>
+                          </>
+                        )}
+                        {')'}
+                      </>
+                    ) : null}
+                  </Text>
+                </Tooltip>
               )}
             </HStack>
 
             <Text color="font.secondary" fontSize="xs">
-              Routes swaps through KyberSwap and deposits proportionally in one atomic bundle. Any
-              small unspent slippage remainder stays in your wallet.
+              Routes swaps through KyberSwap and deposits proportionally in one atomic bundle.
+              Minimum LP estimate reflects swap impact plus your {fNum('slippage', slippage)}{' '}
+              slippage buffer on swaps and deposit — any unspent remainder stays in your wallet.
             </Text>
           </VStack>
         </Card>
@@ -370,14 +392,27 @@ function ZapFormTabContent({
               </HStack>
               <HStack justify="space-between">
                 <Text color="grayText" fontSize="sm">
-                  Max slippage
+                  Max slippage (swaps &amp; deposit)
                 </Text>
                 <Text color="grayText" fontSize="sm">
                   {maxSlippageUsd
-                    ? `${toCurrency(maxSlippageUsd, { abbreviated: false })} (${fNum('slippage', slippage)})`
-                    : fNum('slippage', slippage)}
+                    ? `${toCurrency(maxSlippageUsd, { abbreviated: false })} (${fNum('slippage', slippage)} each)`
+                    : `${fNum('slippage', slippage)} each`}
                 </Text>
               </HStack>
+              {bptOutUsd !== undefined && bptOutValueDelta !== undefined && (
+                <HStack justify="space-between">
+                  <Text color="grayText" fontSize="sm">
+                    Min. LP value vs. input
+                  </Text>
+                  <Text color={getZapBptValueDeltaColor(bptOutValueDelta)} fontSize="sm">
+                    {`${bptOutUsd < amountInUsd ? '-' : '+'}${toCurrency(
+                      Math.abs(bptOutUsd - amountInUsd),
+                      { abbreviated: false }
+                    )} (${formatZapValueDelta(bptOutValueDelta)})`}
+                  </Text>
+                </HStack>
+              )}
             </VStack>
           }
           action="zap"

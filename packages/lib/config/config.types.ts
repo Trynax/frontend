@@ -132,7 +132,7 @@ export interface ProjectConfig {
   merklRewardsChains: GqlChain[]
   /** KyberSwap Aggregator API integration (used by the Add Liquidity Zap tab) */
   kyberswap?: {
-    /** Sent as the `x-client-id` header and the onchain `source` tag */
+    /** Sent as the onchain `source` tag (and `x-client-id` only on the keyless public fallback; omitted alongside `X-Api-Key`) */
     clientId: string
     /** Optional override/extension for allowlisted KyberSwap aggregator router addresses */
     allowedRouters?: Address[]
