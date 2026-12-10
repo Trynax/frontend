@@ -12,6 +12,8 @@ vi.mock('next/image', () => ({
 
 const USDC_ADDRESS = '0x754704bc059f8c67012fed69bc8a327a5aafb603'
 const WAMON_USDC_ADDRESS = '0x5e7109a755fd2b86361f95065cde07fbab50ca1d'
+const AAVE_PRIME_VAULT_ADDRESS = '0x775f661b0bd1739349b9a2a3ef60be277c5d2d29'
+const INVALID_COLOR_VAULT_ADDRESS = '0x3333333333333333333333333333333333333333'
 const UNMAPPED_VAULT_ADDRESS = '0x1111111111111111111111111111111111111111'
 const EXPLICIT_ERC4626_ADDRESS = '0x2222222222222222222222222222222222222222'
 
@@ -34,6 +36,28 @@ const mockTokens: Record<string, ApiToken> = {
     decimals: 6,
     name: 'Wrapped Aave Monad USDC',
     symbol: 'waMonUSDC',
+    logoURI: null,
+    isErc4626: true,
+    underlyingTokenAddress: USDC_ADDRESS,
+  } as ApiToken,
+  [AAVE_PRIME_VAULT_ADDRESS]: {
+    address: AAVE_PRIME_VAULT_ADDRESS,
+    chain: GqlChainValues.Monad,
+    chainId: 143,
+    decimals: 18,
+    name: 'Wrapped Aave Ethereum Lido wstETH',
+    symbol: 'waEthLidowstETH',
+    logoURI: null,
+    isErc4626: true,
+    underlyingTokenAddress: USDC_ADDRESS,
+  } as ApiToken,
+  [INVALID_COLOR_VAULT_ADDRESS]: {
+    address: INVALID_COLOR_VAULT_ADDRESS,
+    chain: GqlChainValues.Monad,
+    chainId: 143,
+    decimals: 18,
+    name: 'Custom Ring Vault',
+    symbol: 'cUSDC',
     logoURI: null,
     isErc4626: true,
     underlyingTokenAddress: USDC_ADDRESS,
@@ -80,6 +104,30 @@ const mockErc4626Metadata: Erc4626Metadata[] = [
       '143': [WAMON_USDC_ADDRESS],
     },
   },
+  {
+    id: 'boosted_aave_horizon',
+    name: 'Aave Horizon Boosted',
+    description: 'Wrapped Aave Horizon tokens',
+    icon: 'aave_horizon_boosted.png',
+    iconUrl:
+      'https://raw.githubusercontent.com/frontier-fi/metadata/main/erc4626/icons/aave_horizon_boosted.png',
+    ringColor: '#F67035',
+    addresses: {
+      '143': [AAVE_PRIME_VAULT_ADDRESS],
+    },
+  },
+  {
+    id: 'boosted_euler',
+    name: 'Euler Boosted',
+    description: 'Euler tokens',
+    icon: 'euler_boosted.png',
+    iconUrl:
+      'https://raw.githubusercontent.com/frontier-fi/metadata/main/erc4626/icons/euler_boosted.png',
+    ringColor: 'not-a-hex-color',
+    addresses: {
+      '143': [INVALID_COLOR_VAULT_ADDRESS],
+    },
+  },
 ]
 
 describe('TokenIcon ERC4626 composition', () => {
@@ -110,6 +158,42 @@ describe('TokenIcon ERC4626 composition', () => {
     expect(badgeImg.getAttribute('src')).toBe(
       'https://raw.githubusercontent.com/frontier-fi/metadata/main/erc4626/icons/aave_boosted.png'
     )
+  })
+
+  test('uses valid metadata ringColor and ignores malformed values', () => {
+    const { container: primeContainer, getByAltText: getPrimeByAlt } = render(
+      <PoolsMetadataProvider erc4626Metadata={mockErc4626Metadata} poolsMetadata={undefined}>
+        <TokenIcon
+          address={AAVE_PRIME_VAULT_ADDRESS}
+          alt="waEthLidowstETH"
+          chain={GqlChainValues.Monad}
+          disablePopover
+        />
+      </PoolsMetadataProvider>
+    )
+
+    const primeWrapper = primeContainer.querySelector('[data-erc4626-composed="true"]')
+    expect(primeWrapper).not.toBeNull()
+    expect(getComputedStyle(primeWrapper!).borderColor).toBe('#F67035')
+
+    expect(getPrimeByAlt('Aave Horizon Boosted').getAttribute('src')).toBe(
+      'https://raw.githubusercontent.com/frontier-fi/metadata/main/erc4626/icons/aave_horizon_boosted.png'
+    )
+
+    const { container: invalidColorContainer } = render(
+      <PoolsMetadataProvider erc4626Metadata={mockErc4626Metadata} poolsMetadata={undefined}>
+        <TokenIcon
+          address={INVALID_COLOR_VAULT_ADDRESS}
+          alt="cUSDC"
+          chain={GqlChainValues.Monad}
+          disablePopover
+        />
+      </PoolsMetadataProvider>
+    )
+
+    const fallbackWrapper = invalidColorContainer.querySelector('[data-erc4626-composed="true"]')
+    expect(fallbackWrapper).not.toBeNull()
+    expect(getComputedStyle(fallbackWrapper!).borderColor).toBe('#2EE59D')
   })
 
   test('falls back to chain icon badge when ERC4626 token is not mapped in protocol metadata', () => {
