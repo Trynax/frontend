@@ -136,6 +136,14 @@ export function getYieldBearingTokenUrl({
     return undefined
   }
 
+  if (protocolId === 'boosted_aave_prime') {
+    if (chain === GqlChainValues.Mainnet && underlyingAddress) {
+      return `https://app.aave.com/reserve-overview/?underlyingAsset=${underlyingAddress.toLowerCase()}&marketName=proto_lido_v3`
+    }
+
+    return undefined
+  }
+
   if (protocolId === 'boosted_aave_pro') {
     return getAaveProHubUrl(chain, tokenSymbol, underlyingAddress)
   }

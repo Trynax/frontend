@@ -131,7 +131,7 @@ it('parses per-opportunity Merkl items with asset title and clickable Merkl URLs
   ])
 })
 
-it('builds yield-bearing token URLs for Aave, Aave Pro, Neverland, and Euler', () => {
+it('builds yield-bearing token URLs for Aave, Aave Prime, Aave Pro, Neverland, and Euler', () => {
   expect(
     getYieldBearingTokenUrl({
       protocolId: 'boosted_aave',
@@ -143,6 +143,28 @@ it('builds yield-bearing token URLs for Aave, Aave Pro, Neverland, and Euler', (
   ).toBe(
     'https://app.aave.com/reserve-overview/?underlyingAsset=0x754704bc059f8c67012fed69bc8a327a5aafb603&marketName=proto_monad_v3'
   )
+
+  expect(
+    getYieldBearingTokenUrl({
+      protocolId: 'boosted_aave_prime',
+      chain: GqlChainValues.Mainnet,
+      tokenAddress: '0x775f661b0bd1739349b9a2a3ef60be277c5d2d29',
+      underlyingAddress: '0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0',
+      underlyingSymbol: 'wstETH',
+    })
+  ).toBe(
+    'https://app.aave.com/reserve-overview/?underlyingAsset=0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0&marketName=proto_lido_v3'
+  )
+
+  expect(
+    getYieldBearingTokenUrl({
+      protocolId: 'boosted_aave_prime',
+      chain: GqlChainValues.Monad,
+      tokenAddress: '0x775f661b0bd1739349b9a2a3ef60be277c5d2d29',
+      underlyingAddress: '0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0',
+      underlyingSymbol: 'wstETH',
+    })
+  ).toBeUndefined()
 
   expect(
     getYieldBearingTokenUrl({

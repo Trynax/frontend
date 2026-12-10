@@ -19,6 +19,7 @@ const identiconStyle = new Style(identicon)
 
 const ERC4626_PROTOCOL_RING_COLORS: Record<string, string> = {
   boosted_aave: '#9896FF',
+  boosted_aave_prime: '#F69988',
   boosted_aave_pro: '#9896FF',
   boosted_neverland: '#3B2C7A',
   boosted_blueberry: '#5CB8FF',
@@ -33,6 +34,7 @@ const ERC4626_PROTOCOL_RING_COLORS: Record<string, string> = {
 }
 
 const DEFAULT_ERC4626_RING_COLOR = '#9896FF'
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
 
 function toProxiedImageUrl(src: string | null | undefined): string | undefined {
   if (!src) return undefined
@@ -126,7 +128,13 @@ export function TokenIcon({
 
   const tokenImage = shouldComposeErc4626 ? (
     (() => {
+      const metadataRingColor =
+        erc4626Protocol?.ringColor && HEX_COLOR_PATTERN.test(erc4626Protocol.ringColor)
+          ? erc4626Protocol.ringColor
+          : undefined
+
       const ringColor =
+        metadataRingColor ||
         (erc4626Protocol?.id && ERC4626_PROTOCOL_RING_COLORS[erc4626Protocol.id]) ||
         DEFAULT_ERC4626_RING_COLOR
 

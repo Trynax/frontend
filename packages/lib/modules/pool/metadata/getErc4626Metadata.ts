@@ -12,6 +12,7 @@ export type Erc4626Metadata = {
   description: string
   icon: string
   iconUrl?: string
+  ringColor?: string
   addresses: {
     [key: string]: string[]
   }
