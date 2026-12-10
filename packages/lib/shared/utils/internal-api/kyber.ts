@@ -11,8 +11,15 @@ import { createRateLimiter, createTooManyRequestsResponse } from './rate-limit'
 
 export const KYBER_GATEWAY_API_URL = 'https://api.kyberswap.com/swap'
 export const KYBER_PUBLIC_API_URL = 'https://aggregator-api.kyberswap.com'
+export const KYBER_TOKENS_API_URL = 'https://ks-setting.kyberswap.com/api/v1/tokens'
 
-const ALLOWED_KYBER_CHAINS = new Set<string>(['ethereum', 'base', 'monad'])
+const KYBER_CHAIN_IDS: Record<string, number> = {
+  ethereum: 1,
+  base: 8453,
+  monad: 143,
+}
+
+const ALLOWED_KYBER_CHAINS = new Set<string>(Object.keys(KYBER_CHAIN_IDS))
 const EVM_ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/
 const POSITIVE_INT_REGEX = /^[1-9]\d{0,77}$/
 
@@ -24,6 +31,10 @@ const UPSTREAM_MAX_RETRIES = 1
 // Short-TTL route cache + in-flight deduplication (KyberSwap routes stay fresh 5-10s).
 export const KYBER_ROUTE_CACHE_TTL_MS = 2_000
 const MAX_ROUTE_CACHE_ENTRIES = 500
+
+// Curated KyberSwap whitelisted tokenlist cache (1 hour per chain).
+export const KYBER_TOKENS_CACHE_TTL_MS = 60 * 60 * 1000
+export const KYBER_TOKENS_PAGE_SIZE = 100
 
 // Whitelisted X-Api-Key tier is 6 rps globally across all users; pace at 5 req / 1.05s for headroom.
 export const KYBER_KEYED_MAX_REQUESTS = 5
@@ -60,6 +71,23 @@ type InFlightRouteEntry = {
 
 const inFlightRouteRequests = new Map<string, InFlightRouteEntry>()
 
+export type KyberTokenListItem = {
+  address: string
+  symbol: string
+  name: string
+  decimals: number
+  chainId: number
+  logoURI?: string
+}
+
+type CachedTokensResponse = {
+  bodyText: string
+  expiresAt: number
+}
+
+const tokensCache = new Map<string, CachedTokensResponse>()
+const inFlightTokensRequests = new Map<string, Promise<string>>()
+
 let dispatchedAt: number[] = []
 let blockedUntil = 0
 let pacerTail: Promise<void> = Promise.resolve()
@@ -69,6 +97,8 @@ export function resetKyberProxyForTests(): void {
   kyberRateLimiter.reset()
   routeCache.clear()
   inFlightRouteRequests.clear()
+  tokensCache.clear()
+  inFlightTokensRequests.clear()
   dispatchedAt = []
   blockedUntil = 0
   pacerTail = Promise.resolve()
@@ -671,6 +701,183 @@ export async function postKyberBuildProxy(request: NextRequest): Promise<Respons
 
     return Response.json(
       { error: 'Upstream KyberSwap build request failed' },
+      { status: 502, headers: { 'cache-control': 'no-store' } }
+    )
+  }
+}
+
+function sanitizeTokenLogoUri(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return undefined
+    return trimmed
+  } catch {
+    return undefined
+  }
+}
+
+function normalizeKyberTokens(rawTokens: unknown, expectedChainId: number): KyberTokenListItem[] {
+  if (!Array.isArray(rawTokens)) return []
+
+  const seen = new Set<string>()
+  const normalized: KyberTokenListItem[] = []
+
+  for (const item of rawTokens) {
+    if (!isPlainObject(item)) continue
+    if (item.chainId !== expectedChainId) continue
+    if (item.isWhitelisted === false || item.isHoneypot === true || item.isFOT === true) continue
+
+    const address = typeof item.address === 'string' ? item.address.trim() : ''
+    const symbol = typeof item.symbol === 'string' ? item.symbol.trim() : ''
+    const name = typeof item.name === 'string' ? item.name.trim() : ''
+    const decimals = item.decimals
+
+    if (!EVM_ADDRESS_REGEX.test(address) || !symbol || !name) continue
+
+    if (
+      typeof decimals !== 'number' ||
+      !Number.isInteger(decimals) ||
+      decimals < 0 ||
+      decimals > 36
+    ) {
+      continue
+    }
+
+    const key = address.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+
+    const logoURI = sanitizeTokenLogoUri(item.logoURI)
+
+    normalized.push({
+      address,
+      symbol,
+      name,
+      decimals,
+      chainId: expectedChainId,
+      ...(logoURI ? { logoURI } : {}),
+    })
+  }
+
+  return normalized
+}
+
+function createTokensCacheResponse(bodyText: string): Response {
+  return new Response(bodyText, {
+    status: 200,
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'public, max-age=300, stale-while-revalidate=3600',
+    },
+  })
+}
+
+export async function getKyberTokensProxy(request: NextRequest): Promise<Response> {
+  if (!isAllowedOrigin(request, getAllowedOrigins())) {
+    return createForbiddenResponse()
+  }
+
+  const chain = request.nextUrl.searchParams.get('chain')?.trim().toLowerCase() || ''
+  const chainId = KYBER_CHAIN_IDS[chain]
+
+  if (!chainId) {
+    return createBadRequestResponse('Unsupported chain')
+  }
+
+  const cached = tokensCache.get(chain)
+
+  if (cached && Date.now() < cached.expiresAt) {
+    return createTokensCacheResponse(cached.bodyText)
+  }
+
+  const upstreamParams = new URLSearchParams({
+    chainIds: String(chainId),
+    isWhitelisted: 'true',
+    pageSize: String(KYBER_TOKENS_PAGE_SIZE),
+    page: '1',
+  })
+
+  const upstreamUrl = `${KYBER_TOKENS_API_URL}?${upstreamParams.toString()}`
+
+  try {
+    let promise = inFlightTokensRequests.get(chain)
+
+    if (!promise) {
+      promise = (async () => {
+        const response = await fetch(upstreamUrl, {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+          next: { revalidate: 0 },
+        })
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`)
+        }
+
+        const json = (await response.json()) as {
+          code?: unknown
+          data?: { tokens?: unknown }
+        }
+
+        if (json.code !== 0 || !Array.isArray(json.data?.tokens)) {
+          throw new Error('Malformed KyberSwap tokens response')
+        }
+
+        const tokens = normalizeKyberTokens(json.data.tokens, chainId)
+        const bodyText = JSON.stringify({ tokens })
+
+        tokensCache.set(chain, {
+          bodyText,
+          expiresAt: Date.now() + KYBER_TOKENS_CACHE_TTL_MS,
+        })
+
+        return bodyText
+      })().finally(() => {
+        if (inFlightTokensRequests.get(chain) === promise) {
+          inFlightTokensRequests.delete(chain)
+        }
+      })
+
+      promise.catch(() => {})
+      inFlightTokensRequests.set(chain, promise)
+    }
+
+    const bodyText = await raceWithAbort(promise, request.signal)
+    return createTokensCacheResponse(bodyText)
+  } catch (error) {
+    if (request.signal?.aborted) {
+      return new Response(null, { status: 499 })
+    }
+
+    const rawMessage = error instanceof Error ? error.message : String(error)
+
+    if (cached) {
+      logServerEvent({
+        level: 'warn',
+        source: 'kyber-proxy',
+        chain,
+        message: `[kyber-proxy] ${chain} tokens refresh failed (${stripServerSecrets(rawMessage)}); serving stale cache`,
+      })
+
+      return createTokensCacheResponse(cached.bodyText)
+    }
+
+    logServerEvent({
+      level: 'error',
+      source: 'kyber-proxy',
+      status: 502,
+      chain,
+      errorName: error instanceof Error ? error.name : undefined,
+      message: stripServerSecrets(rawMessage),
+    })
+
+    return Response.json(
+      { error: 'Upstream KyberSwap token list request failed' },
       { status: 502, headers: { 'cache-control': 'no-store' } }
     )
   }

@@ -13,7 +13,7 @@ import {
 } from './errors'
 import { createRateLimiter } from './rate-limit'
 
-const MAX_RPC_BODY_BYTES = 64 * 1024
+export const MAX_RPC_BODY_BYTES = 64 * 1024
 export const MAX_RPC_BATCH_SIZE = 10
 const UPSTREAM_RPC_TIMEOUT_MS = 15_000
 const CHAIN_READ_CACHE_TTL_MS = 1_500

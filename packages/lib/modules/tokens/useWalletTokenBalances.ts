@@ -6,6 +6,7 @@ import {
   getWrappedNativeAssetAddress,
 } from '@repo/lib/config/app.config'
 import { useTokens } from './TokensProvider'
+import { ERC20_BALANCE_MULTICALL_BATCH_SIZE } from './token.helpers'
 import { Address, erc20Abi, formatUnits } from 'viem'
 import { getBalance, multicall } from 'wagmi/actions'
 import { useConfig } from 'wagmi'
@@ -63,7 +64,7 @@ export function useWalletTokenBalances(chains: GqlChain[], enabled: boolean) {
                   args: [userAddress as Address],
                 })),
                 allowFailure: true,
-                batchSize: 0,
+                batchSize: ERC20_BALANCE_MULTICALL_BATCH_SIZE,
               })
             : Promise.resolve([]),
         ])

@@ -1,4 +1,6 @@
 import { PROJECT_CONFIG } from '@repo/lib/config/getProjectConfig'
+import type { CustomToken } from '@repo/lib/modules/tokens/token.types'
+import type { GqlChain } from '@repo/lib/shared/services/api/generated/graphql'
 import type { AppChain } from '@repo/lib/shared/services/api/graphql-enums'
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
 import { isSameAddress } from '@repo/lib/shared/utils/addresses'
@@ -13,6 +15,7 @@ import { Address, Hex } from 'viem'
  */
 export const KYBER_PROXY_ROUTES_URL = '/api/kyber/routes'
 export const KYBER_PROXY_BUILD_URL = '/api/kyber/build'
+export const KYBER_PROXY_TOKENS_URL = '/api/kyber/tokens'
 
 // Native asset placeholder expected by KyberSwap for tokenIn/tokenOut
 export const KYBER_NATIVE_ADDRESS = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE' as Address
@@ -110,8 +113,10 @@ export function assertAllowedKyberRouter(
 export type KyberRouteSummary = {
   tokenIn: string
   amountIn: string
+  amountInUsd?: string
   tokenOut: string
   amountOut: string
+  amountOutUsd?: string
   [key: string]: unknown
 }
 
@@ -315,4 +320,63 @@ export async function buildKyberRoute({
 
   assertAllowedKyberRouter(built.routerAddress, chain)
   return built
+}
+
+export async function fetchKyberTokens({
+  chain,
+  signal,
+}: {
+  chain: GqlChain
+  signal?: AbortSignal
+}): Promise<CustomToken[]> {
+  const slug = getKyberChainSlug(chain)
+  if (!slug) return []
+
+  if (signal?.aborted) throw createAbortError()
+
+  let response: Response
+
+  try {
+    response = await fetch(`${KYBER_PROXY_TOKENS_URL}?chain=${encodeURIComponent(slug)}`, {
+      signal,
+    })
+  } catch (error) {
+    if (isAbort(error, signal)) throw error
+
+    throw new KyberApiError(
+      'API_ERROR',
+      `KyberSwap token list request failed: ${error instanceof Error ? error.message : 'network error'}`,
+      { cause: error }
+    )
+  }
+
+  const json = (await response.json().catch(() => undefined)) as
+    | {
+        tokens?: {
+          address: Address
+          symbol: string
+          name: string
+          decimals: number
+          chainId: number
+          logoURI?: string
+        }[]
+      }
+    | undefined
+
+  if (!response.ok || !Array.isArray(json?.tokens)) {
+    throw new KyberApiError(
+      'API_ERROR',
+      `KyberSwap token list request failed (${response.status || 'invalid response'})`
+    )
+  }
+
+  return json.tokens.map(token => ({
+    address: token.address,
+    symbol: token.symbol,
+    name: token.name,
+    decimals: token.decimals,
+    chain,
+    chainId: token.chainId,
+    logoURI: token.logoURI,
+  }))
 }

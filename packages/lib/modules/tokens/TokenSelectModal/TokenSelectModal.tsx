@@ -93,6 +93,7 @@ export function TokenSelectModal<T extends ApiOrCustomToken = ApiToken>({
                   excludedTokens={excludedTokens}
                   excludeNativeAsset={excludeNativeAsset}
                   onTokenSelect={closeOnSelect}
+                  tokens={tokens}
                 />
               </Box>
             )}

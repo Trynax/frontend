@@ -29,7 +29,7 @@ import { TokenInput } from '@repo/lib/modules/tokens/TokenInput/TokenInput'
 import { useTokenInputsValidation } from '@repo/lib/modules/tokens/TokenInputsValidationProvider'
 import { TokenSelectModal } from '@repo/lib/modules/tokens/TokenSelectModal/TokenSelectModal'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
-import { ApiToken } from '@repo/lib/modules/tokens/token.types'
+import { ApiOrCustomToken, CustomToken } from '@repo/lib/modules/tokens/token.types'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { ConnectWallet } from '@repo/lib/modules/web3/ConnectWallet'
 import { BalAlert } from '@repo/lib/shared/components/alerts/BalAlert'
@@ -43,6 +43,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Address, formatUnits } from 'viem'
 import { AddLiquidityPotentialWeeklyYield } from '../form/AddLiquidityPotentialWeeklyYield'
 import { PoolRiskAcknowledgements } from '../form/PoolRiskAcknowledgements'
+import { mergeZapTokens, useKyberTokens } from './useKyberTokens'
 import { useZap } from './useZap'
 import { formatZapValueDelta, getZapBptValueDeltaColor } from './zap.helpers'
 import { ZapModal } from './ZapModal'
@@ -54,15 +55,54 @@ export function ZapFormTab() {
   const { chain } = usePool()
   const { getTokensByChain } = useTokens()
   const chainTokens = useMemo(() => getTokensByChain(chain) || [], [getTokensByChain, chain])
+  const { tokens: kyberTokens } = useKyberTokens(chain)
+  const [customTokens, setCustomTokens] = useState<CustomToken[]>([])
   const [sessionKey, setSessionKey] = useState(0)
 
+  const chainCustomTokens = useMemo(
+    () => customTokens.filter(token => token.chain === chain),
+    [customTokens, chain]
+  )
+
+  const zapTokens = useMemo(
+    () => mergeZapTokens(chainTokens, kyberTokens, chainCustomTokens),
+    [chainTokens, kyberTokens, chainCustomTokens]
+  )
+
+  function handleCustomTokenSelected(token: ApiOrCustomToken) {
+    if (
+      chainTokens.some(t => isSameAddress(t.address, token.address)) ||
+      kyberTokens.some(t => isSameAddress(t.address, token.address))
+    ) {
+      return
+    }
+
+    setCustomTokens(prev =>
+      prev.some(t => t.chain === token.chain && isSameAddress(t.address, token.address))
+        ? prev
+        : [
+            ...prev,
+            {
+              address: token.address as Address,
+              chain: token.chain,
+              chainId: token.chainId,
+              decimals: token.decimals,
+              logoURI: token.logoURI ?? undefined,
+              name: token.name,
+              symbol: token.symbol,
+            },
+          ]
+    )
+  }
+
   return (
-    <TokenBalancesProvider extTokens={chainTokens}>
+    <TokenBalancesProvider extTokens={zapTokens}>
       <PriceImpactProvider>
         <ZapFormTabContent
-          chainTokens={chainTokens}
           key={sessionKey}
+          onCustomTokenSelected={handleCustomTokenSelected}
           onResetSession={() => setSessionKey(k => k + 1)}
+          zapTokens={zapTokens}
         />
       </PriceImpactProvider>
     </TokenBalancesProvider>
@@ -70,10 +110,12 @@ export function ZapFormTab() {
 }
 
 function ZapFormTabContent({
-  chainTokens,
+  zapTokens,
+  onCustomTokenSelected,
   onResetSession,
 }: {
-  chainTokens: ApiToken[]
+  zapTokens: ApiOrCustomToken[]
+  onCustomTokenSelected: (token: ApiOrCustomToken) => void
   onResetSession: () => void
 }) {
   const { pool, chain } = usePool()
@@ -106,9 +148,9 @@ function ZapFormTabContent({
   const tokenIn = useMemo(
     () =>
       tokenInAddress
-        ? chainTokens.find(token => isSameAddress(token.address, tokenInAddress))
+        ? zapTokens.find(token => isSameAddress(token.address, tokenInAddress))
         : undefined,
-    [chainTokens, tokenInAddress]
+    [zapTokens, tokenInAddress]
   )
 
   const zap = useZap({
@@ -124,6 +166,7 @@ function ZapFormTabContent({
     addSimulationQuery,
     addAmountsRaw,
     amountInUsd,
+    fallbackTokenInUsdPrice,
     bptOutHuman,
     bptOutUsd,
     bptOutValueDelta,
@@ -262,8 +305,10 @@ function ZapFormTabContent({
         </Text>
         <TokenInput
           address={tokenInAddress || undefined}
+          apiToken={tokenIn}
           aria-label="Zap token in"
           chain={chain}
+          customUsdPrice={fallbackTokenInUsdPrice}
           onChange={e => setHumanAmountIn(e.currentTarget.value)}
           onToggleTokenClicked={tokenSelectDisclosure.onOpen}
           ref={tokenInputRef}
@@ -481,18 +526,20 @@ function ZapFormTabContent({
         <ConnectWallet size="lg" variant="primary" w="full" />
       )}
 
-      <TokenSelectModal
+      <TokenSelectModal<ApiOrCustomToken>
         chain={chain}
         currentToken={tokenInAddress || undefined}
+        enableUnlistedToken
         finalFocusRef={tokenInputRef}
         isOpen={tokenSelectDisclosure.isOpen}
         onClose={tokenSelectDisclosure.onClose}
         onOpen={tokenSelectDisclosure.onOpen}
         onTokenSelect={token => {
           resetValidationErrors()
+          onCustomTokenSelected(token)
           setTokenInAddress(token.address as Address)
         }}
-        tokens={chainTokens}
+        tokens={zapTokens}
       />
 
       {capability.canExecuteAtomicZap && modalDisclosure.isOpen && (

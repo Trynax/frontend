@@ -476,4 +476,39 @@ describe('fetchKyberZapQuote', () => {
       })
     ).rejects.toThrow(/inconsistent router addresses/i)
   })
+
+  it('captures positive routeSummary.amountInUsd on non-direct legs and ignores zero/missing values', async () => {
+    vi.spyOn(kyberApi, 'fetchKyberRoute').mockImplementation(async ({ amountIn, tokenOut }) => ({
+      routerAddress: routerV2,
+      routeSummary: {
+        tokenIn: usdc,
+        amountIn: amountIn.toString(),
+        amountInUsd: tokenOut.toLowerCase() === weth.toLowerCase() ? '498.5' : '0',
+        tokenOut,
+        amountOut: '250000000000000000',
+      },
+    }))
+
+    const quote = await fetchKyberZapQuote({
+      chain: GqlChainValues.Mainnet,
+      tokenIn: {
+        address: '0x3333333333333333333333333333333333333333',
+        symbol: 'EXT',
+        decimals: 18,
+        usdPrice: 0,
+      },
+      amountInRaw: parseUnits('1000', 18),
+      legs: [
+        { tokenAddress: weth, symbol: 'WETH', decimals: 18, proportionalAmount: 1, usdPrice: 2000 },
+        { tokenAddress: usdc, symbol: 'USDC', decimals: 6, proportionalAmount: 2000, usdPrice: 1 },
+      ],
+      slippagePercent: '0.5',
+      supportsNativeAdd: false,
+      mode: 'preview',
+      deadline: 9999999999n,
+    })
+
+    expect(quote.legs[0]!.amountInUsd).toBe(498.5)
+    expect(quote.legs[1]!.amountInUsd).toBeUndefined()
+  })
 })

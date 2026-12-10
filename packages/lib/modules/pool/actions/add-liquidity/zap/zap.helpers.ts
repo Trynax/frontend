@@ -244,6 +244,43 @@ export function toProportionalHumanAmountsIn(
 }
 
 /**
+ * Derives total input USD value from KyberSwap's quoted leg valuations when Frontier has no
+ * backend USD price for `tokenIn` (e.g. KyberSwap-listed or pasted ERC-20 tokens).
+ *
+ * Returns `0` if any leg lacks a valid positive USD valuation so unpriced / thin-liquidity
+ * tokens stay on `'unknown'` price-impact gating.
+ */
+export function calcZapFallbackAmountInUsd(
+  legs: Pick<ZapLeg, 'tokenAddress' | 'decimals' | 'isDirect' | 'amountInRaw' | 'amountInUsd'>[],
+  priceForToken: (address: Address) => number
+): number {
+  if (!legs.length) return 0
+
+  let totalUsd = 0
+
+  for (const leg of legs) {
+    if (leg.isDirect) {
+      const price = priceForToken(leg.tokenAddress)
+      if (!(price > 0)) return 0
+      totalUsd += Number(formatUnits(leg.amountInRaw, leg.decimals)) * price
+      continue
+    }
+
+    if (
+      leg.amountInUsd === undefined ||
+      !(leg.amountInUsd > 0) ||
+      !Number.isFinite(leg.amountInUsd)
+    ) {
+      return 0
+    }
+
+    totalUsd += leg.amountInUsd
+  }
+
+  return Number.isFinite(totalUsd) && totalUsd > 0 ? totalUsd : 0
+}
+
+/**
  * Computes swap price impact + fees as a fraction (e.g. 0.004 = 0.4%) from expected swap outputs,
  * excluding slippage buffers that remain unspent in the user's wallet.
  */

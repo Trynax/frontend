@@ -42,6 +42,8 @@ export type ZapLeg = {
   isDirect: boolean
   // Raw amount of tokenIn allocated to this leg
   amountInRaw: bigint
+  // KyberSwap's USD valuation of this leg's input (`routeSummary.amountInUsd`), when reported
+  amountInUsd?: number
   // Expected raw amount of this leg's token received (equals amountInRaw when direct)
   expectedAmountOutRaw: bigint
   // Minimum raw amount of this leg's token received after slippage

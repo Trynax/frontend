@@ -186,17 +186,30 @@ export function TokenSelectList({
 
   const { openConnectModal } = useConnectModal()
 
-  const { name, symbol, decimals } = useTokenMetadata(searchTerm ?? '', chain)
+  const trimmedSearchTerm = searchTerm?.trim() ?? ''
+
+  const isAlreadyListed =
+    !!trimmedSearchTerm && tokens.some(token => isSameAddress(token.address, trimmedSearchTerm))
+
+  const { name, symbol, decimals } = useTokenMetadata(
+    enableUnlistedToken && !isAlreadyListed ? trimmedSearchTerm : '',
+    chain
+  )
 
   const unlistedTokenToShow: CustomToken | undefined =
-    name && symbol && decimals && searchTerm && enableUnlistedToken
+    enableUnlistedToken &&
+    !isAlreadyListed &&
+    name &&
+    symbol &&
+    decimals !== undefined &&
+    trimmedSearchTerm
       ? {
           name,
           symbol,
           decimals,
           chain,
           chainId: getChainId(chain),
-          address: searchTerm as `0x${string}`,
+          address: trimmedSearchTerm as `0x${string}`,
         }
       : undefined
 

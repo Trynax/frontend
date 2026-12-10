@@ -6,9 +6,11 @@ import {
   buildKyberRoute,
   DEFAULT_KYBER_ALLOWED_ROUTERS,
   fetchKyberRoute,
+  fetchKyberTokens,
   KYBER_CLIENT_RETRY_DEFAULT_MS,
   KYBER_PROXY_BUILD_URL,
   KYBER_PROXY_ROUTES_URL,
+  KYBER_PROXY_TOKENS_URL,
   KyberApiError,
 } from './kyber.api'
 
@@ -263,5 +265,50 @@ describe('kyber.api', () => {
     ).rejects.toMatchObject({ name: 'AbortError' })
 
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('fetches curated KyberSwap tokens via /api/kyber/tokens and skips unsupported chains', async () => {
+    const fetchSpy = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          tokens: [
+            {
+              address: tokenIn,
+              symbol: 'USDC',
+              name: 'USD Coin',
+              decimals: 6,
+              chainId: 143,
+              logoURI: 'https://assets.coingecko.com/coins/images/6319/large/usdc.png',
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    )
+
+    vi.stubGlobal('fetch', fetchSpy)
+
+    const tokens = await fetchKyberTokens({ chain: GqlChainValues.Monad })
+
+    expect(fetchSpy).toHaveBeenCalledWith(`${KYBER_PROXY_TOKENS_URL}?chain=monad`, {
+      signal: undefined,
+    })
+
+    expect(tokens).toEqual([
+      {
+        address: tokenIn,
+        symbol: 'USDC',
+        name: 'USD Coin',
+        decimals: 6,
+        chain: GqlChainValues.Monad,
+        chainId: 143,
+        logoURI: 'https://assets.coingecko.com/coins/images/6319/large/usdc.png',
+      },
+    ])
+
+    // Unsupported chain returns [] without calling fetch
+    const unsupported = await fetchKyberTokens({ chain: GqlChainValues.Sepolia })
+    expect(unsupported).toEqual([])
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 })

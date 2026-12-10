@@ -24,12 +24,14 @@ export function useTokenSelectList(
       filteredTokens = filteredTokens.filter(exclNativeAssetFilter(chain))
     }
 
-    if (searchTerm) {
+    const trimmedSearchTerm = searchTerm?.trim()
+
+    if (trimmedSearchTerm) {
       filteredTokens = filteredTokens.filter(token => {
         return (
-          isSameAddress(token.address, searchTerm) ||
-          symbolMatch(token, searchTerm) ||
-          nameMatch(token, searchTerm)
+          isSameAddress(token.address, trimmedSearchTerm) ||
+          symbolMatch(token, trimmedSearchTerm) ||
+          nameMatch(token, trimmedSearchTerm)
         )
       })
     }

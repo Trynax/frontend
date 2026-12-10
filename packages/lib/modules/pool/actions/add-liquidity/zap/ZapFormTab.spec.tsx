@@ -10,6 +10,8 @@ import { ZapFormTab } from './ZapFormTab'
 
 const usdc = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' as Address
 const weth = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2' as Address
+const cbbtc = '0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf' as Address
+const unlisted = '0x1234567890123456789012345678901234567890' as Address
 
 const mockTokens = [
   {
@@ -29,6 +31,43 @@ const mockTokens = [
     chainId: 1,
   },
 ]
+
+const mockKyberTokens = [
+  {
+    address: usdc.toLowerCase() as Address,
+    symbol: 'USDC',
+    name: 'USD Coin (Kyber)',
+    decimals: 6,
+    chain: GqlChainValues.Mainnet,
+    chainId: 1,
+  },
+  {
+    address: cbbtc,
+    symbol: 'cbBTC',
+    name: 'Coinbase Wrapped BTC',
+    decimals: 8,
+    chain: GqlChainValues.Mainnet,
+    chainId: 1,
+    logoURI: 'https://assets.coingecko.com/coins/images/40143/large/cbbtc.webp',
+  },
+]
+
+const mockUnlistedToken = {
+  address: unlisted,
+  symbol: 'EXT',
+  name: 'Unlisted Token',
+  decimals: 18,
+  chain: GqlChainValues.Mainnet,
+  chainId: 1,
+}
+
+let lastBalanceExtTokens: { address: string; symbol: string; name: string }[] = []
+let lastTokenInputApiToken: { address: string; symbol: string } | undefined
+
+let lastTokenSelectModalProps: {
+  enableUnlistedToken?: boolean
+  tokens: { address: string; symbol: string; name: string }[]
+} | null = null
 
 const mockZapState = {
   canExecuteAtomicZap: true,
@@ -61,12 +100,32 @@ vi.mock('@repo/lib/modules/tokens/TokensProvider', () => ({
 }))
 
 vi.mock('@repo/lib/modules/tokens/TokenBalancesProvider', () => ({
-  TokenBalancesProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TokenBalancesProvider: ({
+    children,
+    extTokens,
+  }: {
+    children: ReactNode
+    extTokens?: { address: string; symbol: string; name: string }[]
+  }) => {
+    lastBalanceExtTokens = extTokens ?? []
+    return <>{children}</>
+  },
   useTokenBalances: () => ({
     balanceFor: () => ({ formatted: '10000' }),
     isBalancesLoading: false,
   }),
 }))
+
+vi.mock('./useKyberTokens', async importOriginal => {
+  const actual = await importOriginal<typeof import('./useKyberTokens')>()
+  return {
+    ...actual,
+    useKyberTokens: () => ({
+      tokens: mockKyberTokens,
+      isLoading: false,
+    }),
+  }
+})
 
 vi.mock('@repo/lib/modules/tokens/TokenInputsValidationProvider', () => ({
   useTokenInputsValidation: () => ({
@@ -93,48 +152,77 @@ vi.mock('@repo/lib/modules/tokens/TokenIcon', () => ({
 
 vi.mock('@repo/lib/modules/tokens/TokenInput/TokenInput', () => ({
   TokenInput: ({
+    apiToken,
     onChange,
     onToggleTokenClicked,
     value,
   }: {
+    apiToken?: { address: string; symbol: string }
     onChange: (e: { currentTarget: { value: string } }) => void
     onToggleTokenClicked: () => void
     value: string
-  }) => (
-    <div>
-      <button onClick={onToggleTokenClicked} type="button">
-        Select token
-      </button>
-      <input
-        aria-label="Zap token in"
-        onChange={e => onChange({ currentTarget: { value: e.target.value } })}
-        value={value}
-      />
-    </div>
-  ),
+  }) => {
+    lastTokenInputApiToken = apiToken
+    return (
+      <div>
+        <button onClick={onToggleTokenClicked} type="button">
+          Select token
+        </button>
+        <input
+          aria-label="Zap token in"
+          onChange={e => onChange({ currentTarget: { value: e.target.value } })}
+          value={value}
+        />
+      </div>
+    )
+  },
 }))
 
 vi.mock('@repo/lib/modules/tokens/TokenSelectModal/TokenSelectModal', () => ({
   TokenSelectModal: ({
+    enableUnlistedToken,
     isOpen,
     onTokenSelect,
     onClose,
+    tokens,
   }: {
+    enableUnlistedToken?: boolean
     isOpen: boolean
-    onTokenSelect: (token: (typeof mockTokens)[number]) => void
+    onTokenSelect: (token: {
+      address: Address
+      symbol: string
+      name: string
+      decimals: number
+      chain: typeof GqlChainValues.Mainnet
+      chainId: number
+    }) => void
     onClose: () => void
-  }) =>
-    isOpen ? (
-      <button
-        onClick={() => {
-          onTokenSelect(mockTokens[0]!)
-          onClose()
-        }}
-        type="button"
-      >
-        Pick USDC
-      </button>
-    ) : null,
+    tokens: { address: string; symbol: string; name: string }[]
+  }) => {
+    lastTokenSelectModalProps = { enableUnlistedToken, tokens }
+    return isOpen ? (
+      <div>
+        <button
+          onClick={() => {
+            onTokenSelect(mockTokens[0]!)
+            onClose()
+          }}
+          type="button"
+        >
+          Pick USDC
+        </button>
+        <button
+          onClick={() => {
+            onTokenSelect(mockUnlistedToken)
+            onClose()
+          }}
+          type="button"
+        >
+          Pick Unlisted
+        </button>
+      </div>
+    ) : null
+  },
 }))
 
 vi.mock('../form/AddLiquidityPotentialWeeklyYield', () => ({
@@ -268,6 +356,9 @@ describe('ZapFormTab price impact gating', () => {
     mockZapState.bptOutUsd = 989.9
     mockZapState.bptOutValueDelta = -0.0101
     mockZapState.isLoadingTokenPrices = false
+    lastBalanceExtTokens = []
+    lastTokenInputApiToken = undefined
+    lastTokenSelectModalProps = null
   })
 
   it('allows proceeding without high-impact acceptance when swap loss is low and displays LP value % delta', async () => {
@@ -357,5 +448,28 @@ describe('ZapFormTab price impact gating', () => {
 
     expect(screen.queryByLabelText('Accept pool risks')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
+  })
+
+  it('merges deduplicated KyberSwap tokens, enables unlisted address pasting, and tracks pasted custom tokens', async () => {
+    renderZapTab()
+
+    expect(lastTokenSelectModalProps?.enableUnlistedToken).toBe(true)
+
+    expect(lastTokenSelectModalProps?.tokens.map(t => t.name)).toEqual([
+      'USD Coin',
+      'Wrapped Ether',
+      'Coinbase Wrapped BTC',
+    ])
+
+    // Pick a pasted unlisted custom token not in Frontier or KyberSwap lists
+    fireEvent.click(screen.getByRole('button', { name: 'Select token' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Pick Unlisted' }))
+
+    await waitFor(() => {
+      expect(lastTokenInputApiToken?.address).toBe(unlisted)
+    })
+
+    // Pasted token is propagated to TokenBalancesProvider so its on-chain balance is queried
+    expect(lastBalanceExtTokens.some(t => t.address === unlisted)).toBe(true)
   })
 })

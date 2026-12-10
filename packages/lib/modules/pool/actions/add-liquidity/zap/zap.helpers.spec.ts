@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildStableLegRatioKey,
   calcZapBptValueDelta,
+  calcZapFallbackAmountInUsd,
   calcZapSwapPriceImpact,
   computeSplit,
   extractProportionalBalances,
@@ -205,6 +206,91 @@ describe('calcZapSwapPriceImpact', () => {
         addr => (addr === tokenA ? 1000 : 0)
       )
     ).toBeUndefined()
+  })
+})
+
+describe('calcZapFallbackAmountInUsd', () => {
+  it('sums Kyber leg amountInUsd and direct leg prices when every leg is priced', () => {
+    expect(
+      calcZapFallbackAmountInUsd(
+        [
+          {
+            tokenAddress: tokenA,
+            decimals: 18,
+            isDirect: false,
+            amountInRaw: parseUnits('0.5', 18),
+            amountInUsd: 450.25,
+          },
+          {
+            tokenAddress: tokenB,
+            decimals: 6,
+            isDirect: false,
+            amountInRaw: parseUnits('0.5', 18),
+            amountInUsd: 449.75,
+          },
+        ],
+        () => 0
+      )
+    ).toBe(900)
+
+    expect(
+      calcZapFallbackAmountInUsd(
+        [
+          {
+            tokenAddress: tokenA,
+            decimals: 18,
+            isDirect: true,
+            amountInRaw: parseUnits('0.5', 18),
+          },
+          {
+            tokenAddress: tokenB,
+            decimals: 6,
+            isDirect: false,
+            amountInRaw: parseUnits('0.5', 18),
+            amountInUsd: 1000,
+          },
+        ],
+        addr => (addr === tokenA ? 2000 : 0)
+      )
+    ).toBe(2000)
+  })
+
+  it('returns 0 when any leg lacks a valid positive USD valuation', () => {
+    expect(
+      calcZapFallbackAmountInUsd(
+        [
+          {
+            tokenAddress: tokenA,
+            decimals: 18,
+            isDirect: false,
+            amountInRaw: parseUnits('0.5', 18),
+            amountInUsd: 500,
+          },
+          {
+            tokenAddress: tokenB,
+            decimals: 6,
+            isDirect: false,
+            amountInRaw: parseUnits('0.5', 18),
+            amountInUsd: undefined,
+          },
+        ],
+        () => 1
+      )
+    ).toBe(0)
+
+    expect(
+      calcZapFallbackAmountInUsd(
+        [
+          {
+            tokenAddress: tokenA,
+            decimals: 18,
+            isDirect: true,
+            amountInRaw: parseUnits('1', 18),
+          },
+        ],
+        () => 0
+      )
+    ).toBe(0)
   })
 })
 

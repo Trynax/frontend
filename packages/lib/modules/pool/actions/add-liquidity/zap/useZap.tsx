@@ -7,7 +7,7 @@ import {
   getPoolActionableTokens,
 } from '@repo/lib/modules/pool/pool-tokens.utils'
 import { usePool } from '@repo/lib/modules/pool/PoolProvider'
-import { ApiToken } from '@repo/lib/modules/tokens/token.types'
+import { ApiOrCustomToken } from '@repo/lib/modules/tokens/token.types'
 import { useTokens } from '@repo/lib/modules/tokens/TokensProvider'
 import { useUserSettings } from '@repo/lib/modules/user/settings/UserSettingsProvider'
 import { useIsSafeAccount } from '@repo/lib/modules/web3/safe.hooks'
@@ -25,6 +25,7 @@ import { useZapWalletCapability } from './useZapWalletCapability'
 import {
   buildStableLegRatioKey,
   calcZapBptValueDelta,
+  calcZapFallbackAmountInUsd,
   calcZapSwapPriceImpact,
   extractProportionalBalances,
 } from './zap.helpers'
@@ -35,7 +36,7 @@ import { ZapLegInput, ZapQuote } from './zap.types'
 export const ZAP_QUOTE_REFRESH_MS = 10_000
 
 type Params = {
-  tokenIn?: ApiToken
+  tokenIn?: ApiOrCustomToken
   humanAmountIn: string
   /** True while ZapModal is open: switches from read-only preview to executable calldata mode */
   isExecuteModalOpen: boolean
@@ -251,7 +252,30 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
 
   const bptUsdPrice = priceFor(pool.address, chain)
   const bptOutUsd = bptOutHuman && bptUsdPrice > 0 ? Number(bptOutHuman) * bptUsdPrice : undefined
-  const amountInUsd = Number(formatUnits(amountInRaw, tokenIn?.decimals ?? 18)) * tokenInUsdPrice
+
+  const quotedHumanAmountIn =
+    tokenIn && amountInRaw > 0n ? Number(formatUnits(amountInRaw, tokenIn.decimals)) : 0
+
+  const directAmountInUsd = quotedHumanAmountIn * tokenInUsdPrice
+
+  const isQuoteForCurrentInput =
+    !!quote &&
+    !!tokenIn &&
+    quote.amountInRaw === amountInRaw &&
+    isSameAddress(quote.tokenInAddress, tokenIn.address)
+
+  const amountInUsd =
+    directAmountInUsd > 0
+      ? directAmountInUsd
+      : isQuoteForCurrentInput
+        ? calcZapFallbackAmountInUsd(quote.legs, address => priceFor(address, chain))
+        : 0
+
+  const fallbackTokenInUsdPrice =
+    tokenInUsdPrice === 0 && amountInUsd > 0 && quotedHumanAmountIn > 0
+      ? amountInUsd / quotedHumanAmountIn
+      : undefined
+
   const bptOutValueDelta = calcZapBptValueDelta(bptOutUsd, amountInUsd)
 
   const swapPriceImpact = useMemo(
@@ -272,6 +296,7 @@ export function useZap({ tokenIn, humanAmountIn, isExecuteModalOpen }: Params) {
     quote,
     amountInRaw,
     amountInUsd,
+    fallbackTokenInUsdPrice,
     bptOutHuman,
     bptOutUsd,
     bptOutValueDelta,

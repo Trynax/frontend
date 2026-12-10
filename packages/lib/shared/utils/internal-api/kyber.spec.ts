@@ -3,12 +3,16 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getKyberRouteProxy,
+  getKyberTokensProxy,
   KYBER_GATEWAY_API_URL,
   KYBER_KEYED_MAX_REQUESTS,
   KYBER_KEYED_WINDOW_MS,
   KYBER_PUBLIC_API_URL,
   KYBER_RATE_LIMIT_PER_IP,
   KYBER_ROUTE_CACHE_TTL_MS,
+  KYBER_TOKENS_API_URL,
+  KYBER_TOKENS_CACHE_TTL_MS,
+  KYBER_TOKENS_PAGE_SIZE,
   postKyberBuildProxy,
   resetKyberProxyForTests,
 } from './kyber'
@@ -506,5 +510,241 @@ describe('kyber server proxy', () => {
       chain: 'ethereum',
       message: 'Upstream failed with key [REDACTED]',
     })
+  })
+})
+
+function buildTokensGetRequest(
+  chain = 'ethereum',
+  headers: Record<string, string> = {},
+  signal?: AbortSignal
+): NextRequest {
+  return new NextRequest(
+    `https://app.frontier.fi/api/kyber/tokens?chain=${encodeURIComponent(chain)}`,
+    {
+      method: 'GET',
+      headers: {
+        referer: `${ALLOWED_ORIGIN}/pools/ethereum/v3/0xpool`,
+        ...headers,
+      },
+      signal,
+    }
+  )
+}
+
+function okTokensUpstreamJson(chainId = 1, tokens: unknown[] = []) {
+  return JSON.stringify({
+    code: 0,
+    message: 'Succeeded',
+    data: {
+      tokens:
+        tokens.length > 0
+          ? tokens
+          : [
+              {
+                chainId,
+                address: TOKEN_IN,
+                symbol: 'USDC',
+                name: 'USD Coin',
+                decimals: 6,
+                logoURI: 'https://assets.coingecko.com/coins/images/6319/large/usdc.png',
+                isWhitelisted: true,
+                isHoneypot: false,
+                isFOT: false,
+              },
+            ],
+    },
+  })
+}
+
+describe('getKyberTokensProxy', () => {
+  beforeEach(() => {
+    process.env.ALLOWED_ORIGINS = ALLOWED_ORIGIN
+  })
+
+  afterEach(() => {
+    resetKyberProxyForTests()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    delete process.env.ALLOWED_ORIGINS
+  })
+
+  it('rejects disallowed origins with 403 and unsupported chains with 400', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+    const noOrigin = new NextRequest('https://app.frontier.fi/api/kyber/tokens?chain=ethereum')
+    expect((await getKyberTokensProxy(noOrigin)).status).toBe(403)
+
+    expect(
+      (
+        await getKyberTokensProxy(
+          buildTokensGetRequest('ethereum', { referer: 'https://evil.com' })
+        )
+      ).status
+    ).toBe(403)
+
+    for (const chain of ['sepolia', 'polygon', '']) {
+      expect((await getKyberTokensProxy(buildTokensGetRequest(chain))).status).toBe(400)
+    }
+
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('filters honeypots, FOT, non-whitelisted, malformed, and duplicate entries and sanitizes logoURI', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        okTokensUpstreamJson(8453, [
+          {
+            chainId: 8453,
+            address: TOKEN_IN,
+            symbol: 'USDC',
+            name: 'USD Coin',
+            decimals: 6,
+            logoURI: 'https://storage.googleapis.com/ks-setting-1d682dca/usdc.png',
+            isWhitelisted: true,
+            isHoneypot: false,
+            isFOT: false,
+          },
+          {
+            // Duplicate lowercase address should be dropped
+            chainId: 8453,
+            address: TOKEN_IN.toLowerCase(),
+            symbol: 'USDC-DUP',
+            name: 'Duplicate',
+            decimals: 6,
+            isWhitelisted: true,
+          },
+          {
+            chainId: 8453,
+            address: TOKEN_OUT,
+            symbol: 'WETH',
+            name: 'Wrapped Ether',
+            decimals: 18,
+            logoURI: 'javascript:alert(1)',
+            isWhitelisted: true,
+          },
+          {
+            chainId: 8453,
+            address: '0x3333333333333333333333333333333333333333',
+            symbol: 'HONEY',
+            name: 'Honeypot',
+            decimals: 18,
+            isWhitelisted: true,
+            isHoneypot: true,
+          },
+          {
+            chainId: 8453,
+            address: '0x4444444444444444444444444444444444444444',
+            symbol: 'TAX',
+            name: 'Fee On Transfer',
+            decimals: 18,
+            isWhitelisted: true,
+            isFOT: true,
+          },
+          {
+            chainId: 8453,
+            address: '0x5555555555555555555555555555555555555555',
+            symbol: 'UNLISTED',
+            name: 'Not Whitelisted',
+            decimals: 18,
+            isWhitelisted: false,
+          },
+          {
+            chainId: 1, // Wrong chainId
+            address: '0x6666666666666666666666666666666666666666',
+            symbol: 'WRONG',
+            name: 'Wrong Chain',
+            decimals: 18,
+            isWhitelisted: true,
+          },
+        ]),
+        { status: 200 }
+      )
+    )
+
+    const res = await getKyberTokensProxy(buildTokensGetRequest('base'))
+    expect(res.status).toBe(200)
+
+    expect(res.headers.get('cache-control')).toBe(
+      'public, max-age=300, stale-while-revalidate=3600'
+    )
+
+    const [url] = fetchSpy.mock.calls[0]!
+
+    expect(url).toBe(
+      `${KYBER_TOKENS_API_URL}?chainIds=8453&isWhitelisted=true&pageSize=${KYBER_TOKENS_PAGE_SIZE}&page=1`
+    )
+
+    expect(await res.json()).toEqual({
+      tokens: [
+        {
+          address: TOKEN_IN,
+          symbol: 'USDC',
+          name: 'USD Coin',
+          decimals: 6,
+          chainId: 8453,
+          logoURI: 'https://storage.googleapis.com/ks-setting-1d682dca/usdc.png',
+        },
+        {
+          address: TOKEN_OUT,
+          symbol: 'WETH',
+          name: 'Wrapped Ether',
+          decimals: 18,
+          chainId: 8453,
+        },
+      ],
+    })
+  })
+
+  it('deduplicates concurrent requests, caches for 1h, and serves stale cache if refresh fails', async () => {
+    vi.useFakeTimers()
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    let resolveUpstream!: (response: Response) => void
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(
+      () =>
+        new Promise<Response>(resolve => {
+          resolveUpstream = resolve
+        })
+    )
+
+    const pendingA = getKyberTokensProxy(buildTokensGetRequest('monad'))
+    const pendingB = getKyberTokensProxy(buildTokensGetRequest('monad'))
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    resolveUpstream(new Response(okTokensUpstreamJson(143), { status: 200 }))
+    const [resA, resB] = await Promise.all([pendingA, pendingB])
+    expect(resA.status).toBe(200)
+    expect(resB.status).toBe(200)
+
+    // Warm cache hit within TTL
+    const cachedRes = await getKyberTokensProxy(buildTokensGetRequest('monad'))
+    expect(cachedRes.status).toBe(200)
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // After TTL expires, upstream error falls back to stale cache with a warn log
+    fetchSpy.mockRejectedValueOnce(new Error('network down'))
+    await vi.advanceTimersByTimeAsync(KYBER_TOKENS_CACHE_TTL_MS + 1)
+
+    const staleRes = await getKyberTokensProxy(buildTokensGetRequest('monad'))
+    expect(staleRes.status).toBe(200)
+    expect((await staleRes.json()).tokens).toHaveLength(1)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns 502 with no-store when upstream fails on a cold cache', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('bad gateway', { status: 502 })
+    )
+
+    const res = await getKyberTokensProxy(buildTokensGetRequest('ethereum'))
+    expect(res.status).toBe(502)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(errorSpy).toHaveBeenCalledTimes(1)
   })
 })
