@@ -15,6 +15,11 @@ import { PoolToken } from '../pool/pool.types'
 import { ApiToken, ApiOrCustomToken } from './token.types'
 import type { GqlPriceRateProviderData } from '@repo/lib/shared/services/api/graphql-derived-types'
 
+// Viem multicall `batchSize` caps raw inner callData bytes (36 B per ERC-20 `balanceOf(address)`).
+// Inside Multicall3 `aggregate3`, each call expands ~12.4x to 448 hex bytes in JSON-RPC.
+// 80 calls * 36 B = 2,880 B (~35.2 KiB wire payload), staying safely under `/api/rpc`'s 64 KiB cap.
+export const ERC20_BALANCE_MULTICALL_BATCH_SIZE = 80 * 36
+
 export function isNativeAsset(token: TokenBase | string, chain: AppChain | SupportedChainId) {
   return nativeAssetFilter(chain)(token)
 }

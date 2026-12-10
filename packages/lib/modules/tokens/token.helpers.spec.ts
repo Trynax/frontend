@@ -1,5 +1,8 @@
 import { GqlChainValues } from '@repo/lib/shared/services/api/graphql-enums'
+import { MAX_RPC_BODY_BYTES } from '@repo/lib/shared/utils/internal-api/rpc'
+import { Address, encodeFunctionData, erc20Abi, multicall3Abi } from 'viem'
 import {
+  ERC20_BALANCE_MULTICALL_BATCH_SIZE,
   getLeafTokens,
   isWrappedNativeAsset,
   resolveTokenLogoUri,
@@ -133,5 +136,59 @@ describe('resolveTokenLogoUri', () => {
         GqlChainValues.Monad
       )
     ).toBeUndefined()
+  })
+})
+
+describe('ERC20_BALANCE_MULTICALL_BATCH_SIZE', () => {
+  const user = '0x1111111111111111111111111111111111111111' as Address
+  const multicall3 = '0xcA11bde05977b3631167028862bE2a173976CA11' as Address
+
+  function buildBalanceMulticallRpcBodyBytes(tokenCount: number): number {
+    const callData = encodeFunctionData({
+      abi: erc20Abi,
+      functionName: 'balanceOf',
+      args: [user],
+    })
+
+    const calls = Array.from({ length: tokenCount }, (_, i) => ({
+      target: `0x${(i + 1).toString(16).padStart(40, '0')}` as Address,
+      allowFailure: true,
+      callData,
+    }))
+
+    const aggregate3Data = encodeFunctionData({
+      abi: multicall3Abi,
+      functionName: 'aggregate3',
+      args: [calls],
+    })
+
+    const body = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'eth_call',
+      params: [{ to: multicall3, data: aggregate3Data }, 'latest'],
+    })
+
+    return new TextEncoder().encode(body).byteLength
+  }
+
+  test('chunks balanceOf multicalls well below MAX_RPC_BODY_BYTES (64 KiB)', () => {
+    const singleCallData = encodeFunctionData({
+      abi: erc20Abi,
+      functionName: 'balanceOf',
+      args: [user],
+    })
+
+    const singleCallBytes = (singleCallData.length - 2) / 2
+    const maxCallsPerChunk = Math.floor(ERC20_BALANCE_MULTICALL_BATCH_SIZE / singleCallBytes)
+
+    expect(singleCallBytes).toBe(36)
+    expect(maxCallsPerChunk).toBe(80)
+
+    const chunkBodyBytes = buildBalanceMulticallRpcBodyBytes(maxCallsPerChunk)
+    expect(chunkBodyBytes).toBeLessThan(MAX_RPC_BODY_BYTES * 0.6)
+
+    // Regression guard: an unchunked 154-token Mainnet Zap multicall exceeds the 64 KiB proxy cap
+    expect(buildBalanceMulticallRpcBodyBytes(154)).toBeGreaterThan(MAX_RPC_BODY_BYTES)
   })
 })

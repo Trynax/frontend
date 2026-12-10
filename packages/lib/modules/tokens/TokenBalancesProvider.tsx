@@ -12,7 +12,11 @@ import { isSameAddress } from '@repo/lib/shared/utils/addresses'
 import { PropsWithChildren, createContext, useMemo, useState } from 'react'
 import { useMandatoryContext } from '@repo/lib/shared/utils/contexts'
 import { getNetworkConfig } from '@repo/lib/config/app.config'
-import { exclNativeAssetFilter, nativeAssetFilter } from './token.helpers'
+import {
+  ERC20_BALANCE_MULTICALL_BATCH_SIZE,
+  exclNativeAssetFilter,
+  nativeAssetFilter,
+} from './token.helpers'
 import { ApiOrCustomToken } from './token.types'
 
 const BALANCE_CACHE_TIME_MS = 30_000
@@ -72,7 +76,7 @@ export function useTokenBalancesLogic(
       gcTime: BALANCE_CACHE_TIME_MS,
     },
     multicallAddress: networkConfig.contracts.multicall3,
-    batchSize: 0, // Remove limit
+    batchSize: ERC20_BALANCE_MULTICALL_BATCH_SIZE,
     allowFailure: true,
     contracts: balanceContractReads,
   })
