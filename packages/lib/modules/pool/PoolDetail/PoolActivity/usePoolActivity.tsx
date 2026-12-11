@@ -220,6 +220,11 @@ function usePoolActivityLogic() {
     setSkip(newPagination.pageIndex * newPagination.pageSize)
   }
 
+  function selectActiveTab(option: ButtonGroupOption) {
+    setActiveTab(option)
+    setSkip(0)
+  }
+
   const sortPoolEvents = useCallback(
     (events: PoolActivityEl[], sortBy: SortingBy, order: Sorting) => {
       return [...events].sort((a, b) => {
@@ -327,7 +332,7 @@ function usePoolActivityLogic() {
     setSorting,
     toggleSorting,
     setSortingBy,
-    setActiveTab,
+    setActiveTab: selectActiveTab,
     setIsExpanded,
     getDateCaption,
     setPagination,

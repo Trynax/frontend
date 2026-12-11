@@ -89,6 +89,70 @@ describe('usePoolActivity', () => {
     )
   })
 
+  test('returns to the first page when switching activity types', () => {
+    usePoolActivityViewTypeMock.mockReturnValue({
+      isChartView: false,
+      isListView: true,
+    })
+
+    const poolId = '0x9c5040e90623486043019bf5debdc8af82488daa'
+
+    const swaps = Array.from({ length: 25 }, (_, index) => ({
+      __typename: 'GqlPoolSwapEventV3',
+      id: `0xswap${index}`,
+      poolId,
+      timestamp: 1700000025 - index,
+      blockNumber: 125 - index,
+      logIndex: 1,
+      tx: `0xtx${index}`,
+      type: GqlPoolEventTypeValues.Swap,
+      valueUSD: 1,
+      chain: GqlChainValues.Base,
+      userAddress: '0xuser',
+      sender: '0xuser',
+      tokenIn: { address: '0xtokena', amount: '1' },
+      tokenOut: { address: '0xtokenb', amount: '1' },
+    }))
+
+    const add = {
+      __typename: 'GqlPoolAddRemoveEventV3',
+      id: '0xadd',
+      poolId,
+      timestamp: 1700000000,
+      blockNumber: 100,
+      logIndex: 1,
+      tx: '0xaddtx',
+      type: GqlPoolEventTypeValues.Add,
+      valueUSD: 1,
+      chain: GqlChainValues.Base,
+      userAddress: '0xuser',
+      tokens: [],
+    }
+
+    usePoolEventsMock.mockImplementation(({ type }) => ({
+      loading: false,
+      data: { poolEvents: type === GqlPoolEventTypeValues.Add ? [add] : [...swaps, add] },
+      previousData: undefined,
+    }))
+
+    const { result } = renderHook(() => usePoolActivity(), {
+      wrapper: PoolActivityProvider,
+    })
+
+    act(() => result.current.setPagination({ pageIndex: 2, pageSize: 10 }))
+    expect(result.current.pagination.pageIndex).toBe(2)
+
+    act(() => result.current.setActiveTab({ value: 'adds', label: 'Adds' }))
+
+    expect(usePoolEventsMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: GqlPoolEventTypeValues.Add })
+    )
+
+    expect(result.current.pagination).toEqual({ pageIndex: 0, pageSize: 10 })
+    expect(result.current.sortedPoolEvents.map(event => event[2].id)).toEqual(['0xadd'])
+    expect(result.current.showPagination).toBe(false)
+  })
+
   test('preserves ordered multi-aggregator arrays on swap events', () => {
     usePoolActivityViewTypeMock.mockReturnValue({
       isChartView: false,
