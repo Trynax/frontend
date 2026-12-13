@@ -9,6 +9,7 @@ import { useSignPermit2Step } from '../transactions/transaction-steps/useSignPer
 import { SwapSimulationQueryResult } from './queries/useSimulateSwapQuery'
 import { ApiToken } from '../tokens/token.types'
 import { SdkSimulateSwapResponse } from './swap.types'
+import { getExactOutMaxAmountIn } from './swap.helpers'
 
 type Props = {
   wethIsEth: boolean
@@ -40,7 +41,7 @@ export function useSignPermit2SwapStep({
     }
 
     if (queryData.queryOutput.swapKind === SwapKind.GivenOut) {
-      return queryData.queryOutput.expectedAmountIn.amount
+      return getExactOutMaxAmountIn(queryData.queryOutput, slippage) ?? 0n
     }
 
     return 0n

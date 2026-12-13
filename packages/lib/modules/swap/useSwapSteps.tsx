@@ -15,6 +15,7 @@ import { hasSomePendingNestedTxInBatch } from '@repo/lib/modules/transactions/tr
 import { useShouldBatchTransactions } from '@repo/lib/modules/transactions/transaction-steps/tx-batch.hooks'
 import { TransactionStep } from '@repo/lib/modules/transactions/transaction-steps/lib'
 import { parseAmount } from '@repo/lib/shared/utils/numbers'
+import { getExactOutMaxAmountIn } from './swap.helpers'
 
 type Params = SwapStepParams & {
   isLbpSwap?: boolean
@@ -37,7 +38,7 @@ export function useSwapSteps({
   const hasSimulationQuery = !!simulationQuery
   const isPermit2 = true
 
-  const { shouldUseSignatures: userShouldUseSignatures } = useUserSettings()
+  const { shouldUseSignatures: userShouldUseSignatures, slippage } = useUserSettings()
   const shouldBatchTransactions = useShouldBatchTransactions()
 
   const {
@@ -52,16 +53,20 @@ export function useSwapSteps({
       ? false
       : userShouldUseSignatures
 
+  const queryData = simulationQuery.data as SdkSimulateSwapResponse
+  const exactOutMaxAmountIn = getExactOutMaxAmountIn(queryData?.queryOutput, slippage)
+
   const tokenInAmounts = useMemo(() => {
     if (!tokenInInfo) return [] as RawAmount[]
     return [
       {
         address: tokenInInfo.address as Address,
-        rawAmount: parseAmount(swapState.tokenIn.amount, tokenInInfo.decimals),
+        rawAmount:
+          exactOutMaxAmountIn ?? parseAmount(swapState.tokenIn.amount, tokenInInfo.decimals),
         symbol: tokenInInfo.symbol,
       },
     ]
-  }, [swapState.tokenIn.amount, tokenInInfo])
+  }, [swapState.tokenIn.amount, tokenInInfo, exactOutMaxAmountIn])
 
   const { isLoading: isLoadingTokenApprovalSteps, steps: tokenApprovalSteps } =
     useTokenApprovalSteps({
@@ -87,8 +92,6 @@ export function useSwapSteps({
 
   // If the user has selected to not use signatures, we allow them to do permit2
   // approvals with transactions.
-  const queryData = simulationQuery.data as SdkSimulateSwapResponse
-
   const { steps: permit2ApprovalSteps, isLoading: isLoadingPermit2ApprovalSteps } =
     usePermit2ApprovalSteps({
       chain,

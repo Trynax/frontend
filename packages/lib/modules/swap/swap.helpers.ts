@@ -1,6 +1,18 @@
 import { OSwapAction, SdkSimulateSwapResponse, SwapAction, SwapState } from './swap.types'
 import { SwapSimulationQueryResult } from './queries/useSimulateSwapQuery'
 import { isBnParseable } from '@repo/lib/shared/utils/numbers'
+import { ExactInQueryOutput, ExactOutQueryOutput, Slippage, SwapKind } from '@frontier-fi/sdk'
+
+export function getExactOutMaxAmountIn(
+  queryOutput: ExactInQueryOutput | ExactOutQueryOutput | undefined,
+  slippagePercent: string
+): bigint | undefined {
+  if (queryOutput?.swapKind !== SwapKind.GivenOut) return undefined
+
+  return Slippage.fromPercentage(slippagePercent as `${number}`).applyTo(
+    queryOutput.expectedAmountIn.amount
+  )
+}
 
 export function swapActionPastTense(action: SwapAction): string {
   switch (action) {
